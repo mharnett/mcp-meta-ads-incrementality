@@ -69,98 +69,172 @@ describe('createLeadgenForm', () => {
       website_url: 'https://example.com/dl',
     },
   };
+  const PAGE_TOKEN = 'PAGE_TOKEN_abc';
+  const PAGE_RESP = { id: '111111', access_token: PAGE_TOKEN };
+  /** Page-token exchange first, then the form POST. calls[1] is the POST. */
+  const mockForm = (post: unknown = { id: '1' }) => setupFetchMock([PAGE_RESP, post]);
 
   it('returns the form_id from the response', async () => {
-    setupFetchMock([{ id: '999000' }]);
+    mockForm({ id: '999000' });
     const r = await createLeadgenForm(minInput, TOKEN);
     expect(r.form_id).toBe('999000');
     expect(r.page_id).toBe('111111');
     expect(r.name).toBe('Test Form');
   });
 
-  it('POSTs to /{page_id}/leadgen_forms', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+  it('first GETs the Page access token with the caller token', async () => {
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(calls[0]?.url).toMatch(/\/111111\/leadgen_forms$/);
-    expect(calls[0]?.method).toBe('POST');
+    const u = new URL(calls[0]!.url);
+    expect(calls[0]?.method).toBe('GET');
+    expect(u.pathname).toMatch(/\/111111$/);
+    expect(u.searchParams.get('fields')).toBe('access_token');
+    expect(u.searchParams.get('access_token')).toBe(TOKEN);
   });
 
-  it('includes the access token in the form body', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+  it('POSTs to /{page_id}/leadgen_forms with the Page token, not the caller token', async () => {
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(calls[0]?.body.get('access_token')).toBe(TOKEN);
+    expect(calls[1]?.url).toMatch(/\/111111\/leadgen_forms$/);
+    expect(calls[1]?.method).toBe('POST');
+    expect(calls[1]?.body.get('access_token')).toBe(PAGE_TOKEN);
+  });
+
+  it('never returns the Page token in the result', async () => {
+    mockForm({ id: '5' });
+    const r = await createLeadgenForm(minInput, TOKEN);
+    expect(JSON.stringify(r)).not.toContain(PAGE_TOKEN);
+  });
+
+  it('when no Page token comes back, throws naming the requirement and the granted permissions', async () => {
+    const { calls } = setupFetchMock([
+      { id: '111111' },
+      { data: [{ permission: 'ads_management', status: 'granted' }, { permission: 'pages_show_list', status: 'declined' }] },
+    ]);
+    const err = await createLeadgenForm(minInput, TOKEN).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    const msg = (err as Error).message;
+    expect(msg).toMatch(/Page access token/);
+    expect(msg).toMatch(/ADVERTISE/);
+    expect(msg).toMatch(/pages_manage_ads/);
+    expect(msg).toMatch(/granted: ads_management/);
+    expect(new URL(calls[1]!.url).pathname).toMatch(/\/me\/permissions$/);
+    expect(calls.some((c) => c.url.includes('leadgen_forms'))).toBe(false);
   });
 
   it('defaults locale to en_US', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(calls[0]?.body.get('locale')).toBe('en_US');
+    expect(calls[1]?.body.get('locale')).toBe('en_US');
   });
 
-  it('defaults form_type to MORE_VOLUME', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+  it('MORE_VOLUME (default) leaves is_optimized_for_quality off and sends no form_type', async () => {
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(calls[0]?.body.get('form_type')).toBe('MORE_VOLUME');
+    expect(calls[1]?.body.get('is_optimized_for_quality')).toBe('false');
+    expect(calls[1]?.body.has('form_type')).toBe(false);
   });
 
-  it('passes form_type=HIGHER_INTENT when specified', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+  it('HIGHER_INTENT maps to is_optimized_for_quality=true', async () => {
+    const { calls } = mockForm();
     await createLeadgenForm({ ...minInput, form_type: 'HIGHER_INTENT' }, TOKEN);
-    expect(calls[0]?.body.get('form_type')).toBe('HIGHER_INTENT');
+    expect(calls[1]?.body.get('is_optimized_for_quality')).toBe('true');
+    expect(calls[1]?.body.has('form_type')).toBe(false);
   });
 
   it('JSON-serializes privacy_policy', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(JSON.parse(calls[0]!.body.get('privacy_policy')!)).toEqual({ url: 'https://example.com/privacy' });
+    expect(JSON.parse(calls[1]!.body.get('privacy_policy')!)).toEqual({ url: 'https://example.com/privacy' });
   });
 
   it('JSON-serializes questions', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(JSON.parse(calls[0]!.body.get('questions')!)).toEqual([{ type: 'EMAIL' }, { type: 'FIRST_NAME' }]);
+    expect(JSON.parse(calls[1]!.body.get('questions')!)).toEqual([{ type: 'EMAIL' }, { type: 'FIRST_NAME' }]);
   });
 
   it('JSON-serializes thank_you_page', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(JSON.parse(calls[0]!.body.get('thank_you_page')!)).toMatchObject({ title: 'Thanks', button_type: 'VIEW_WEBSITE' });
+    expect(JSON.parse(calls[1]!.body.get('thank_you_page')!)).toMatchObject({ title: 'Thanks', button_type: 'VIEW_WEBSITE' });
   });
 
   it('omits context_card when not provided', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(calls[0]?.body.has('context_card')).toBe(false);
+    expect(calls[1]?.body.has('context_card')).toBe(false);
   });
 
   it('JSON-serializes context_card when provided', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+    const { calls } = mockForm();
     await createLeadgenForm(
       { ...minInput, context_card: { style: 'PARAGRAPH_STYLE', title: 'Hi', content: ['p1', 'p2'] } },
       TOKEN,
     );
-    expect(JSON.parse(calls[0]!.body.get('context_card')!)).toEqual({
+    expect(JSON.parse(calls[1]!.body.get('context_card')!)).toEqual({
       style: 'PARAGRAPH_STYLE',
       title: 'Hi',
       content: ['p1', 'p2'],
     });
   });
 
-  it('omits follow_up_action_url when not provided', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+  it('omits custom_disclaimer, tracking_parameters and question_page_custom_headline when not provided', async () => {
+    const { calls } = mockForm();
     await createLeadgenForm(minInput, TOKEN);
-    expect(calls[0]?.body.has('follow_up_action_url')).toBe(false);
+    expect(calls[1]?.body.has('custom_disclaimer')).toBe(false);
+    expect(calls[1]?.body.has('tracking_parameters')).toBe(false);
+    expect(calls[1]?.body.has('question_page_custom_headline')).toBe(false);
+  });
+
+  it('JSON-serializes custom_disclaimer with required and optional checkboxes', async () => {
+    const { calls } = mockForm();
+    const custom_disclaimer = {
+      title: 'Official rules',
+      body: { text: 'Not sponsored by Meta.' },
+      checkboxes: [
+        { key: 'rules', text: 'I agree to the Official Rules.', is_required: true, is_checked_by_default: false },
+        { key: 'call_me', text: 'Call me.', is_required: false, is_checked_by_default: false },
+      ],
+    };
+    await createLeadgenForm({ ...minInput, custom_disclaimer }, TOKEN);
+    expect(JSON.parse(calls[1]!.body.get('custom_disclaimer')!)).toEqual(custom_disclaimer);
+  });
+
+  it('passes tracking_parameters and question_page_custom_headline', async () => {
+    const { calls } = mockForm();
+    await createLeadgenForm(
+      { ...minInput, tracking_parameters: { lead_source: 'giveaway' }, question_page_custom_headline: 'Tell us' },
+      TOKEN,
+    );
+    expect(JSON.parse(calls[1]!.body.get('tracking_parameters')!)).toEqual({ lead_source: 'giveaway' });
+    expect(calls[1]?.body.get('question_page_custom_headline')).toBe('Tell us');
+  });
+
+  it('omits follow_up_action_url when not provided', async () => {
+    const { calls } = mockForm();
+    await createLeadgenForm(minInput, TOKEN);
+    expect(calls[1]?.body.has('follow_up_action_url')).toBe(false);
   });
 
   it('includes follow_up_action_url when provided', async () => {
-    const { calls } = setupFetchMock([{ id: '1' }]);
+    const { calls } = mockForm();
     await createLeadgenForm({ ...minInput, follow_up_action_url: 'https://example.com/next' }, TOKEN);
-    expect(calls[0]?.body.get('follow_up_action_url')).toBe('https://example.com/next');
+    expect(calls[1]?.body.get('follow_up_action_url')).toBe('https://example.com/next');
   });
 
   it('throws on Graph error response', async () => {
-    setupFetchMock([{ _status: 400, _body: { error: { code: 100, message: 'bad request', fbtrace_id: 'abc' } } }]);
+    mockForm({ _status: 400, _body: { error: { code: 100, message: 'bad request', fbtrace_id: 'abc' } } });
     await expect(createLeadgenForm(minInput, TOKEN)).rejects.toThrow(/bad request/);
+  });
+
+  it('on code 3 with a Page token, says the remaining cause is app access, without leaking the token', async () => {
+    mockForm({ _status: 400, _body: { error: { code: 3, message: 'Application does not have the capability to make this API call.' } } });
+    const err = (await createLeadgenForm(minInput, TOKEN).catch((e: Error) => e)) as Error;
+    expect(err.message).toMatch(/capability/);
+    expect(err.message).toMatch(/Advanced Access|verified business/);
+    expect(err.message).not.toContain(PAGE_TOKEN);
+    expect(err.message).not.toContain(TOKEN);
   });
 });
 

@@ -362,12 +362,14 @@ const TOOL_UPLOAD_IMAGE = {
 const TOOL_CREATE_LEADGEN_FORM = {
   name: 'meta_ads_create_leadgen_form',
   description:
-    'Create a Meta lead-gen Instant Form on a Facebook Page. Requires Page-scoped permissions on ' +
-    'the access token; calls that fail with Graph error code 3 ("Application does not have the ' +
-    'capability to make this API call") indicate the app lacks Lead Ads management capability ' +
-    'and need an App Review fix, not a client-code change. Also requires the Page to have ' +
-    'accepted Facebook\'s Lead Generation Terms of Service (Page Settings → Lead Ads Terms) — ' +
-    'fails with subcode 1815089 if not.',
+    'Create a Meta lead-gen Instant Form on a Facebook Page. The tool exchanges the configured ' +
+    'token for the Page access token first (the token\'s user needs the ADVERTISE task on the Page ' +
+    'and pages_manage_ads, pages_read_engagement, pages_show_list); if that fails the error lists ' +
+    'the token\'s granted permissions. Graph code 3 after the exchange means app access ' +
+    '(pages_manage_ads Advanced Access, verified business), not client code. form_type ' +
+    'HIGHER_INTENT adds the review-and-confirm step. custom_disclaimer carries consent checkboxes, ' +
+    'each required or optional (is_required). Published forms cannot be edited: copy and swap. ' +
+    'Requires the Page to have accepted the Lead Generation Terms (subcode 1815089 if not).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -423,6 +425,41 @@ const TOOL_CREATE_LEADGEN_FORM = {
         required: ['title', 'body', 'button_text', 'button_type'],
       },
       follow_up_action_url: { type: 'string' },
+      custom_disclaimer: {
+        type: 'object',
+        description: 'Inline custom disclaimer shown before submit, with optional consent checkboxes.',
+        properties: {
+          title: { type: 'string' },
+          body: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              url_entities: { type: 'array', items: { type: 'object' } },
+            },
+            required: ['text'],
+          },
+          checkboxes: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                key: { type: 'string' },
+                text: { type: 'string' },
+                is_required: { type: 'boolean', description: 'Meta default true; pass false for an optional checkbox.' },
+                is_checked_by_default: { type: 'boolean' },
+              },
+              required: ['text'],
+            },
+          },
+        },
+        required: ['body'],
+      },
+      tracking_parameters: {
+        type: 'object',
+        description: 'Key/value pairs Meta attaches to each lead (e.g. a lead source).',
+        additionalProperties: { type: 'string' },
+      },
+      question_page_custom_headline: { type: 'string' },
     },
     required: ['page_id', 'name', 'privacy_policy', 'questions', 'thank_you_page'],
   },

@@ -1,16 +1,18 @@
 /**
  * Tier 2 write tools: lead-form creation and audience management.
  *
- * Lead-form creation requires Page-scoped permissions on the access token. A
- * token whose app lacks Lead Ads management capability fails with Graph error
- * code 3 ("Application does not have the capability to make this API call").
- * That is an app-level gate; client code cannot bypass it.
+ * Lead-form creation requires a Page access token. createLeadgenForm exchanges
+ * the caller's token for the Page token first; sending the ad-account token
+ * directly fails with Graph error code 3 ("Application does not have the
+ * capability to make this API call"). If code 3 persists with a Page token,
+ * the remaining gate is app-level (pages_manage_ads Advanced Access, verified
+ * business), which client code cannot bypass.
  *
  * Customer-list audience uploads are SHA-256 hashed locally before send, per
  * Meta's contract. Hashing happens here — callers pass plaintext.
  */
 import { createHash } from 'node:crypto';
-import { graphPost } from '../lib/graph.js';
+import { graphGet, graphPost } from '../lib/graph.js';
 
 /* ------------------------------------------------------------------------- */
 /* createLeadgenForm                                                          */
@@ -61,6 +63,24 @@ export interface CreateLeadgenFormInput {
   questions: LeadFormQuestion[];
   thank_you_page: LeadFormThankYouPage;
   follow_up_action_url?: string;
+  /** Inline custom disclaimer; each checkbox can be required or optional. */
+  custom_disclaimer?: LeadFormCustomDisclaimer;
+  /** Extra key/value pairs Meta attaches to each lead's field data. */
+  tracking_parameters?: Record<string, string>;
+  question_page_custom_headline?: string;
+}
+
+export interface LeadFormDisclaimerCheckbox {
+  key?: string;
+  text: string;
+  is_required?: boolean;
+  is_checked_by_default?: boolean;
+}
+
+export interface LeadFormCustomDisclaimer {
+  title?: string;
+  body: { text: string; url_entities?: Array<Record<string, unknown>> };
+  checkboxes?: LeadFormDisclaimerCheckbox[];
 }
 
 export interface CreateLeadgenFormResult {
@@ -69,14 +89,54 @@ export interface CreateLeadgenFormResult {
   name: string;
 }
 
+const PAGE_TOKEN_REQUIREMENT =
+  'Lead-form creation needs a Page access token from a user with the ADVERTISE task on the Page, ' +
+  'with ads_management, pages_manage_ads, pages_read_engagement and pages_show_list';
+
+/**
+ * Exchange the caller's (system user / user) token for the Page's own access
+ * token. Meta's lead-form create call requires a Page token; sending the
+ * ad-account token fails with code 3. The Page token is never returned or put
+ * in an error message.
+ */
+async function getPageAccessToken(pageId: string, callerToken: string): Promise<string> {
+  let pageToken: string | undefined;
+  let lookupError = '';
+  try {
+    const res = await graphGet<{ access_token?: string }>(pageId, callerToken, { fields: 'access_token' });
+    pageToken = res.access_token;
+  } catch (e) {
+    lookupError = ` Lookup error: ${(e as Error).message}.`;
+  }
+  if (pageToken) return pageToken;
+
+  let perms = 'could not read /me/permissions';
+  try {
+    const p = await graphGet<{ data?: Array<{ permission: string; status: string }> }>('me/permissions', callerToken);
+    const rows = p.data ?? [];
+    const granted = rows.filter((x) => x.status === 'granted').map((x) => x.permission);
+    const other = rows.filter((x) => x.status !== 'granted').map((x) => `${x.permission} (${x.status})`);
+    perms = `granted: ${granted.join(', ') || 'none'}; not granted: ${other.join(', ') || 'none'}`;
+  } catch {
+    /* keep the fallback text */
+  }
+  throw new Error(
+    `Could not get a Page access token for page ${pageId}. ${PAGE_TOKEN_REQUIREMENT}. ` +
+      `Assign the Page to the token's system user with the ADVERTISE task. Token permissions: ${perms}.${lookupError}`,
+  );
+}
+
 export async function createLeadgenForm(
   input: CreateLeadgenFormInput,
   accessToken: string,
 ): Promise<CreateLeadgenFormResult> {
+  const pageToken = await getPageAccessToken(input.page_id, accessToken);
+
   const body: Record<string, string> = {
     name: input.name,
     locale: input.locale ?? 'en_US',
-    form_type: input.form_type ?? 'MORE_VOLUME',
+    // Higher Intent (review-and-confirm step) is the documented is_optimized_for_quality flag.
+    is_optimized_for_quality: String((input.form_type ?? 'MORE_VOLUME') === 'HIGHER_INTENT'),
     block_display_for_non_targeted_viewer: String(
       input.block_display_for_non_targeted_viewer ?? false,
     ),
@@ -86,12 +146,25 @@ export async function createLeadgenForm(
   };
   if (input.context_card) body.context_card = JSON.stringify(input.context_card);
   if (input.follow_up_action_url) body.follow_up_action_url = input.follow_up_action_url;
+  if (input.custom_disclaimer) body.custom_disclaimer = JSON.stringify(input.custom_disclaimer);
+  if (input.tracking_parameters) body.tracking_parameters = JSON.stringify(input.tracking_parameters);
+  if (input.question_page_custom_headline) {
+    body.question_page_custom_headline = input.question_page_custom_headline;
+  }
 
-  const res = await graphPost<{ id: string }>(
-    `${input.page_id}/leadgen_forms`,
-    accessToken,
-    body,
-  );
+  let res: { id: string };
+  try {
+    res = await graphPost<{ id: string }>(`${input.page_id}/leadgen_forms`, pageToken, body);
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (/code=3\b/.test(msg)) {
+      throw new Error(
+        `${msg} | hint: this call already used a Page access token, so the remaining cause is app access: ` +
+          'the app needs pages_manage_ads at Advanced Access and must be owned by a verified business.',
+      );
+    }
+    throw e;
+  }
   return { form_id: res.id, page_id: input.page_id, name: input.name };
 }
 
