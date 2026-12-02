@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.4](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.4.3...mcp-meta-ads-incrementality-v0.4.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* **leadgen:** create forms with the Page access token; add custom_disclaimer ([#37](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/37)) ([aa07a7e](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/aa07a7eb1e7bfe96e4f277543496b3d5cd5613b5))
+
 ## [0.4.3](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.4.2...mcp-meta-ads-incrementality-v0.4.3) (2026-11-25)
 
 
