@@ -511,7 +511,10 @@ function assetFeedCreative() {
     id: 'cr_old',
     name: 'Old creative',
     url_tags: 'utm_source=meta',
-    object_story_spec: { page_id: 'page_1', instagram_actor_id: 'ig_1' },
+    // Graph v24 read shape: the IG identity is top-level instagram_user_id;
+    // object_story_spec no longer returns instagram_actor_id.
+    instagram_user_id: 'ig_1',
+    object_story_spec: { page_id: 'page_1' },
     asset_feed_spec: {
       images: [{ hash: 'h1' }, { hash: 'h2' }],
       bodies: [{ text: 'Body A' }, { text: 'Body B' }],
@@ -542,6 +545,11 @@ function legacyCreative(overrides: Record<string, unknown> = {}) {
       },
     },
   };
+}
+
+/** A legacy creative as a v24 swap read returns it, IG identity included. */
+function legacyIgCreative(overrides: Record<string, unknown> = {}) {
+  return { ...legacyCreative(overrides), instagram_user_id: 'ig_1' };
 }
 
 /**
@@ -578,7 +586,7 @@ function swapMock(
  */
 function bodilessRulesCreative() {
   return {
-    ...legacyCreative(),
+    ...legacyIgCreative(),
     asset_feed_spec: { images: [{ hash: 'h1' }, { hash: 'h2' }], asset_customization_rules: RULES },
   };
 }
@@ -624,7 +632,7 @@ describe('swapAdLeadForm', () => {
     ],
     [
       'the current creative’s placement rules cannot be read',
-      () => swapMock(legacyCreative(), '111', { oldRules: new GraphFail('User request limit reached', 17) }),
+      () => swapMock(legacyIgCreative(), '111', { oldRules: new GraphFail('User request limit reached', 17) }),
       /^Refusing to rebind ad ad_1: could not read the placement rules.*User request limit reached/s,
     ],
   ];
@@ -660,7 +668,7 @@ describe('swapAdLeadForm', () => {
   });
 
   it('dry run of a legacy creative with no placement rules reports no refusal', async () => {
-    const calls = swapMock(legacyCreative());
+    const calls = swapMock(legacyIgCreative());
 
     const r = await swapAdLeadForm('ad_1', 'form_new', TOKEN, true);
 
@@ -688,7 +696,7 @@ describe('swapAdLeadForm', () => {
     expect(rest).toEqual([]);
     expect(create?.path).toBe('act_111/adcreatives'); // no act_act_ doubling
     expect(create?.form.url_tags).toBe('utm_source=meta');
-    expect(json(create?.form.object_story_spec)).toEqual({ page_id: 'page_1', instagram_actor_id: 'ig_1' });
+    expect(json(create?.form.object_story_spec)).toEqual({ page_id: 'page_1', instagram_user_id: 'ig_1' });
     const afs = json(create?.form.asset_feed_spec);
     const old = assetFeedCreative().asset_feed_spec;
     expect(afs.images).toEqual(old.images);
@@ -732,7 +740,7 @@ describe('swapAdLeadForm', () => {
   });
 
   it('legacy creative: rebuilds link_data with the new form and adds the act_ prefix', async () => {
-    const calls = swapMock(legacyCreative());
+    const calls = swapMock(legacyIgCreative());
 
     const r = await swapAdLeadForm('ad_1', 'form_new', TOKEN, false);
 
@@ -740,6 +748,7 @@ describe('swapAdLeadForm', () => {
     expect(create?.path).toBe('act_111/adcreatives');
     expect(json(create?.form.object_story_spec)).toEqual({
       page_id: 'page_1',
+      instagram_user_id: 'ig_1',
       link_data: {
         link: 'https://example.test/',
         message: 'Primary text',
@@ -755,7 +764,7 @@ describe('swapAdLeadForm', () => {
   });
 
   it('uses the CTA type override instead of the existing type', async () => {
-    const calls = swapMock(legacyCreative());
+    const calls = swapMock(legacyIgCreative());
 
     await swapAdLeadForm('ad_1', 'form_new', TOKEN, false, 'APPLY_NOW');
 
@@ -763,10 +772,71 @@ describe('swapAdLeadForm', () => {
   });
 
   it('refuses before any POST when a legacy creative lacks the primary text', async () => {
-    const calls = swapMock(legacyCreative({ message: undefined }));
+    const calls = swapMock(legacyIgCreative({ message: undefined }));
 
     await expect(swapAdLeadForm('ad_1', 'form_new', TOKEN, false)).rejects.toThrow(/missing page_id\/link\/message/);
     expect(posts(calls)).toEqual([]);
+  });
+
+  /*
+   * 2026-12-01: giveaway ads lost their Instagram identity on a form swap. The
+   * swap read never asked for the IG field, and the copy it made looked for
+   * object_story_spec.instagram_actor_id, which v22+ reads no longer return.
+   */
+  describe('Instagram identity', () => {
+    const adRead = (calls: GraphCall[]) => calls.find((c) => c.method === 'GET' && c.path === 'ad_1');
+
+    it('asks for the creative’s top-level instagram_user_id in the ad read', async () => {
+      const calls = swapMock(assetFeedCreative());
+      await swapAdLeadForm('ad_1', 'form_new', TOKEN, true);
+      expect(adRead(calls)?.query.fields).toMatch(/creative\{id,[^{}]*\binstagram_user_id\b/);
+    });
+
+    it.each([
+      ['asset-feed', assetFeedCreative],
+      ['legacy', () => legacyIgCreative()],
+    ])('%s: carries instagram_user_id into the rebuilt creative and never sends instagram_actor_id', async (_l, make) => {
+      const calls = swapMock(make());
+      await swapAdLeadForm('ad_1', 'form_new', TOKEN, false);
+      const oss = json(posts(calls)[0]?.form.object_story_spec);
+      expect(oss.instagram_user_id).toBe('ig_1');
+      expect(oss).not.toHaveProperty('instagram_actor_id');
+    });
+
+    it('refuses before creating anything when the creative has no IG identity', async () => {
+      const calls = swapMock(legacyCreative());
+      const err = await swapAdLeadForm('ad_1', 'form_new', TOKEN, false).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      expect(err?.message).toMatch(/no Instagram identity/);
+      expect(err?.message).toMatch(/allow_drop_ig=true/);
+      expect(err?.message).toMatch(/Nothing was created or changed/);
+      expect(posts(calls)).toEqual([]);
+    });
+
+    it('dry run reports that refusal as would_refuse and sends no POST', async () => {
+      const calls = swapMock(legacyCreative());
+      const r = await swapAdLeadForm('ad_1', 'form_new', TOKEN, true);
+      expect(r.would_refuse).toMatch(/no Instagram identity/);
+      expect(posts(calls)).toEqual([]);
+    });
+
+    it('allow_drop_ig=true rebuilds without an IG identity', async () => {
+      const calls = swapMock(legacyCreative());
+      const r = await swapAdLeadForm('ad_1', 'form_new', TOKEN, false, undefined, true);
+      expect(r.changed).toBe(true);
+      const oss = json(posts(calls)[0]?.form.object_story_spec);
+      expect(oss).not.toHaveProperty('instagram_user_id');
+      expect(oss).not.toHaveProperty('instagram_actor_id');
+    });
+
+    it('no refusal when the ad already uses the form (nothing is rebuilt)', async () => {
+      const calls = swapMock(legacyCreative());
+      const r = await swapAdLeadForm('ad_1', 'form_old', TOKEN, false);
+      expect(r.changed).toBe(false);
+      expect(posts(calls)).toEqual([]);
+    });
   });
 });
 

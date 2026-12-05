@@ -9,7 +9,7 @@
  * Image uploads use Meta's `bytes` form field (base64-encoded image data) —
  * keeps everything on the standard form-urlencoded POST shape used by lib/graph.
  */
-import { graphPost } from '../lib/graph.js';
+import { graphGet, graphPost } from '../lib/graph.js';
 import { pausedCreateStatus } from '../lib/create-status.js';
 
 function normalizeAccountId(accountId: string): string {
@@ -188,7 +188,16 @@ export interface CreateAdCreativeInput {
   /** Shortcut: builds call_to_action={type:'SIGN_UP', value:{lead_gen_form_id}}. */
   lead_gen_form_id?: string;
   url_tags?: string;
-  /** Optional Instagram business account id for cross-posting. */
+  /**
+   * Optional Instagram account id for cross-posting. Sent as
+   * `object_story_spec.instagram_user_id`, the field Graph v22+ accepts.
+   */
+  instagram_user_id?: string;
+  /**
+   * @deprecated Meta rejects `instagram_actor_id` from Graph v22 ("must be a
+   * valid Instagram account id"). Still accepted here as an alias: it is sent
+   * as `instagram_user_id`, never under its own name.
+   */
   instagram_actor_id?: string;
 }
 
@@ -198,6 +207,65 @@ export interface CreateAdCreativeResult {
   name: string;
   /** Whether the creative used asset_feed_spec (multi-variant) or legacy object_story_spec. */
   mode: 'asset_feed_spec' | 'object_story_spec';
+  /**
+   * Present only when an IG identity was requested: the instagram_user_id the
+   * creative carries on read-back, or null when the read showed none or failed.
+   */
+  instagram_user_id?: string | null;
+  /** Present only when the read-back found a problem. The creative exists either way. */
+  warnings?: string[];
+}
+
+/**
+ * The IG identity to send, from `instagram_user_id` or its deprecated alias.
+ * Refuses when both are given and differ, so a typo can't pick an account.
+ */
+function resolveInstagramUserId(input: CreateAdCreativeInput): string | undefined {
+  const { instagram_user_id: userId, instagram_actor_id: actorId } = input;
+  if (userId && actorId && userId !== actorId) {
+    throw new Error(
+      `createAdCreative: instagram_user_id (${userId}) and the deprecated instagram_actor_id ` +
+        `(${actorId}) disagree. Pass only instagram_user_id. Nothing was created.`,
+    );
+  }
+  return userId || actorId || undefined;
+}
+
+/**
+ * Read the new creative back and check it kept the IG identity. Never throws:
+ * the creative already exists, so a problem becomes a warning in the result.
+ */
+async function readBackInstagramIdentity(
+  creativeId: string,
+  sent: string,
+  accessToken: string,
+): Promise<{ instagram_user_id: string | null; warnings: string[] }> {
+  try {
+    const r = await graphGet<{ instagram_user_id?: string }>(creativeId, accessToken, {
+      fields: 'id,instagram_user_id',
+    });
+    const got = r.instagram_user_id ?? null;
+    if (got === sent) return { instagram_user_id: got, warnings: [] };
+    return {
+      instagram_user_id: got,
+      warnings: [
+        got
+          ? `Creative ${creativeId} reads back Instagram identity ${got}, not the ${sent} that was sent. ` +
+            `Check the creative in Ads Manager before attaching it to an ad.`
+          : `Creative ${creativeId} reads back with no Instagram identity, although ${sent} was sent. ` +
+            `Its ads may run on Instagram as the Page instead of the IG account. Check the creative ` +
+            `in Ads Manager before attaching it to an ad.`,
+      ],
+    };
+  } catch (e) {
+    return {
+      instagram_user_id: null,
+      warnings: [
+        `Creative ${creativeId} was created, but could not read it back to confirm its Instagram ` +
+          `identity (${sent}): ${e instanceof Error ? e.message : String(e)}. Check it in Ads Manager.`,
+      ],
+    };
+  }
 }
 
 function collectVariants(single?: string, multi?: string[]): string[] {
@@ -212,6 +280,7 @@ export async function createAdCreative(
   accessToken: string,
 ): Promise<CreateAdCreativeResult> {
   const account = normalizeAccountId(input.account_id);
+  const instagramUserId = resolveInstagramUserId(input);
 
   const messages = collectVariants(input.message, input.messages);
   const headlines = collectVariants(input.headline, input.headlines);
@@ -255,7 +324,7 @@ export async function createAdCreative(
       page_id: input.page_id,
       link_data: linkData,
     };
-    if (input.instagram_actor_id) objectStorySpec.instagram_actor_id = input.instagram_actor_id;
+    if (instagramUserId) objectStorySpec.instagram_user_id = instagramUserId;
 
     const assetFeedSpec: Record<string, unknown> = {
       bodies: messages.map((text) => ({ text })),
@@ -268,7 +337,7 @@ export async function createAdCreative(
     body.asset_feed_spec = JSON.stringify(assetFeedSpec);
   } else {
     const objectStorySpec: Record<string, unknown> = { page_id: input.page_id };
-    if (input.instagram_actor_id) objectStorySpec.instagram_actor_id = input.instagram_actor_id;
+    if (instagramUserId) objectStorySpec.instagram_user_id = instagramUserId;
 
     if (input.video_id) {
       // Plain object_story_spec.video_data — deliberately never routed through
@@ -302,12 +371,18 @@ export async function createAdCreative(
   }
 
   const res = await graphPost<{ id: string }>(`${account}/adcreatives`, accessToken, body);
-  return {
+  const result: CreateAdCreativeResult = {
     creative_id: res.id,
     account_id: account,
     name: input.name,
     mode: useAssetFeedSpec ? 'asset_feed_spec' : 'object_story_spec',
   };
+  if (instagramUserId) {
+    const check = await readBackInstagramIdentity(res.id, instagramUserId, accessToken);
+    result.instagram_user_id = check.instagram_user_id;
+    if (check.warnings.length) result.warnings = check.warnings;
+  }
+  return result;
 }
 
 /* ------------------------------------------------------------------------- */

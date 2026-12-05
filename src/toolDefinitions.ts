@@ -312,9 +312,19 @@ const TOOL_CREATE_AD_CREATIVE = {
         type: 'string',
         description: 'Query-string fragment for tracking, no leading ?. Use {{ad.name}} macros.',
       },
+      instagram_user_id: {
+        type: 'string',
+        description:
+          'Optional Instagram account id for cross-posting, sent as ' +
+          'object_story_spec.instagram_user_id. After the create the creative is read back; the ' +
+          'result reports the instagram_user_id it carries and a warning if it was dropped.',
+      },
       instagram_actor_id: {
         type: 'string',
-        description: 'Optional IG business account for cross-posting.',
+        description:
+          'DEPRECATED: Meta rejects instagram_actor_id from Graph v22. Use instagram_user_id. ' +
+          'Still accepted as an alias and sent as instagram_user_id; refused if both are given ' +
+          'and differ.',
       },
     },
     required: ['account_id', 'name', 'page_id', 'link'],
@@ -602,7 +612,9 @@ const TOOL_SWAP_AD_LEAD_FORM = {
     'Swap the lead form on an existing Meta ad by rebuilding its creative with a new ' +
     'lead_gen_form_id, then rebinding the ad. Ad_id stays stable. Handles both legacy ' +
     'object_story_spec creatives and modern asset_feed_spec (Flexible Ads) creatives — ' +
-    'preserves all image/text content, only the SIGN_UP CTA form_id changes. SAFETY: runs the ' +
+    'preserves all image/text content and the Instagram identity, only the SIGN_UP CTA ' +
+    'form_id changes. Refuses when the creative has no Instagram identity unless ' +
+    'allow_drop_ig=true. SAFETY: runs the ' +
     'same placement-rule check as meta_ads_rebind_ad_creative and refuses when the ad\'s ' +
     'per-placement image rules (asset_customization_rules) would be dropped or can\'t be read. ' +
     'The check runs before the new creative is created, so a refused call creates and changes ' +
@@ -626,6 +638,13 @@ const TOOL_SWAP_AD_LEAD_FORM = {
           'If true, run the placement-rule check and return the diff without writing: ' +
           'would_refuse is the refusal the real call would give, or null if it would go ahead. ' +
           'Default false.',
+      },
+      allow_drop_ig: {
+        type: 'boolean',
+        description:
+          'The rebuilt creative keeps the ad\'s Instagram identity (instagram_user_id). When the ' +
+          'current creative reads back with none, the swap refuses unless this is true. Set it ' +
+          'only for Facebook-only ads, or when dropping the IG identity is intended. Default false.',
       },
     },
     required: ['ad_id', 'new_form_id'],

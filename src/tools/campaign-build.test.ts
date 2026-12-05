@@ -504,6 +504,105 @@ describe('createAdCreative', () => {
 });
 
 /* ========================================================================= */
+/* createAdCreative: Instagram identity (Graph v22+)                          */
+/* ========================================================================= */
+
+/*
+ * Meta stopped accepting `instagram_actor_id` (v22+: "must be a valid Instagram
+ * account id"), so every creative built with it failed. The create sends
+ * `object_story_spec.instagram_user_id`; `instagram_actor_id` is kept only as a
+ * deprecated input alias. After the create, the creative is read back so a
+ * silently dropped IG identity shows up in the tool output.
+ */
+describe('createAdCreative: Instagram identity', () => {
+  const base = {
+    account_id: 'act_123',
+    name: 'CR1',
+    page_id: '111',
+    image_hash: 'hash_abc',
+    link: 'https://example.com/lp',
+    message: 'Primary text here',
+  };
+
+  it('link_data branch: sends object_story_spec.instagram_user_id, never instagram_actor_id', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }, { id: 'cr_1', instagram_user_id: 'ig_9' }]);
+    await createAdCreative({ ...base, instagram_user_id: 'ig_9' }, TOKEN);
+    const oss = JSON.parse(calls[0]!.body.get('object_story_spec')!);
+    expect(oss.instagram_user_id).toBe('ig_9');
+    expect(oss).not.toHaveProperty('instagram_actor_id');
+    expect(calls[0]!.body.get('instagram_actor_id')).toBeNull();
+  });
+
+  it('asset_feed_spec branch: sends object_story_spec.instagram_user_id, never instagram_actor_id', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }, { id: 'cr_1', instagram_user_id: 'ig_9' }]);
+    await createAdCreative(
+      { ...base, message: undefined, messages: ['A', 'B'], instagram_user_id: 'ig_9' } as Parameters<typeof createAdCreative>[0],
+      TOKEN,
+    );
+    const oss = JSON.parse(calls[0]!.body.get('object_story_spec')!);
+    expect(oss.instagram_user_id).toBe('ig_9');
+    expect(oss).not.toHaveProperty('instagram_actor_id');
+  });
+
+  it('video branch: sends object_story_spec.instagram_user_id', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }, { id: 'cr_1', instagram_user_id: 'ig_9' }]);
+    await createAdCreative({ ...base, image_hash: undefined, video_id: 'v_1', instagram_user_id: 'ig_9' }, TOKEN);
+    const oss = JSON.parse(calls[0]!.body.get('object_story_spec')!);
+    expect(oss.instagram_user_id).toBe('ig_9');
+    expect(oss).not.toHaveProperty('instagram_actor_id');
+  });
+
+  it('maps the deprecated instagram_actor_id input to instagram_user_id', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }, { id: 'cr_1', instagram_user_id: 'ig_9' }]);
+    await createAdCreative({ ...base, instagram_actor_id: 'ig_9' }, TOKEN);
+    const oss = JSON.parse(calls[0]!.body.get('object_story_spec')!);
+    expect(oss.instagram_user_id).toBe('ig_9');
+    expect(oss).not.toHaveProperty('instagram_actor_id');
+  });
+
+  it('refuses before any call when the two IG inputs disagree', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }]);
+    await expect(
+      createAdCreative({ ...base, instagram_user_id: 'ig_9', instagram_actor_id: 'ig_8' }, TOKEN),
+    ).rejects.toThrow(/instagram_user_id.*instagram_actor_id/);
+    expect(calls).toEqual([]);
+  });
+
+  it('reads the creative back and reports the IG identity it carries', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }, { id: 'cr_1', instagram_user_id: 'ig_9' }]);
+    const r = await createAdCreative({ ...base, instagram_user_id: 'ig_9' }, TOKEN);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.method).toBe('GET');
+    expect(calls[1]!.url).toMatch(/\/cr_1\?/);
+    expect(new URL(calls[1]!.url).searchParams.get('fields')).toMatch(/instagram_user_id/);
+    expect(r.instagram_user_id).toBe('ig_9');
+    expect(r.warnings ?? []).toEqual([]);
+  });
+
+  it('warns (does not throw) when the read-back shows no IG identity', async () => {
+    setupFetchMock([{ id: 'cr_1' }, { id: 'cr_1' }]);
+    const r = await createAdCreative({ ...base, instagram_user_id: 'ig_9' }, TOKEN);
+    expect(r.creative_id).toBe('cr_1');
+    expect(r.instagram_user_id).toBeNull();
+    expect(r.warnings?.join(' ')).toMatch(/Instagram identity.*ig_9/);
+  });
+
+  it('warns (does not throw) when the read-back itself fails', async () => {
+    setupFetchMock([{ id: 'cr_1' }, { _status: 500, _body: { error: { code: 2, message: 'temporary' } } }]);
+    const r = await createAdCreative({ ...base, instagram_user_id: 'ig_9' }, TOKEN);
+    expect(r.creative_id).toBe('cr_1');
+    expect(r.warnings?.join(' ')).toMatch(/could not read.*temporary/i);
+  });
+
+  it('does no read-back when no IG identity was requested', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }]);
+    const r = await createAdCreative(base, TOKEN);
+    expect(calls).toHaveLength(1);
+    expect(r).not.toHaveProperty('warnings');
+  });
+});
+
+/* ========================================================================= */
 /* createAd                                                                   */
 /* ========================================================================= */
 

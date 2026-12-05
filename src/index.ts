@@ -205,15 +205,23 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] };
       }
       case 'meta_ads_swap_ad_lead_form': {
-        const { ad_id, new_form_id, cta_type, dry_run } = (args ?? {}) as {
+        const { ad_id, new_form_id, cta_type, dry_run, allow_drop_ig } = (args ?? {}) as {
           ad_id?: string;
           new_form_id?: string;
           cta_type?: string;
           dry_run?: boolean;
+          allow_drop_ig?: boolean;
         };
         if (!ad_id) throw new Error('ad_id is required');
         if (typeof new_form_id !== 'string' || !new_form_id) throw new Error('new_form_id is required');
-        const result = await swapAdLeadForm(ad_id, new_form_id, accessToken, Boolean(dry_run), cta_type);
+        const result = await swapAdLeadForm(
+          ad_id,
+          new_form_id,
+          accessToken,
+          Boolean(dry_run),
+          cta_type,
+          Boolean(allow_drop_ig),
+        );
         return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
       }
       case 'meta_ads_rebind_ad_creative': {

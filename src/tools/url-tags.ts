@@ -338,11 +338,12 @@ interface CreativeReadFull {
   id: string;
   name?: string;
   url_tags?: string;
+  /** Graph v22+ returns the IG identity here, top-level, not inside object_story_spec. */
+  instagram_user_id?: string;
   object_story_id?: string;
   effective_object_story_id?: string;
   object_story_spec?: {
     page_id?: string;
-    instagram_actor_id?: string;
     link_data?: {
       link?: string;
       message?: string;
@@ -421,6 +422,11 @@ interface AdReadForSwap {
  * the rules the rebuilt creative will carry, so a refusal creates nothing.
  * `dryRun=true` runs that check too and returns its refusal as `would_refuse`.
  *
+ * The rebuilt creative keeps the ad's Instagram identity (`instagram_user_id`).
+ * When the read shows none, the swap refuses unless `allowDropIg` is true:
+ * rebuilding would otherwise move the ad's Instagram placements onto the Page
+ * identity without anyone asking (the 2026-12-01 giveaway-ads incident).
+ *
  * The ad-id is unchanged. Meta may briefly re-review.
  */
 export async function swapAdLeadForm(
@@ -429,10 +435,11 @@ export async function swapAdLeadForm(
   accessToken: string,
   dryRun: boolean,
   ctaTypeOverride?: string,
+  allowDropIg = false,
 ): Promise<SwapAdLeadFormResult> {
   const fields =
     'id,name,account_id,creative{' +
-      'id,name,url_tags,object_story_id,effective_object_story_id,' +
+      'id,name,url_tags,instagram_user_id,object_story_id,effective_object_story_id,' +
       'object_story_spec{page_id,link_data{link,message,name,description,image_hash,call_to_action}},' +
       'asset_feed_spec{images,bodies,titles,descriptions,link_urls,call_to_action_types,call_to_actions,ad_formats,asset_customization_rules}' +
     '}';
@@ -460,6 +467,18 @@ export async function swapAdLeadForm(
   const carriedRules: unknown[] = isAssetFeed ? creative.asset_feed_spec?.asset_customization_rules ?? [] : [];
   const carried: CarriedRules = { rules: carriedRules };
 
+  // v22+ reads return the IG identity top-level (the same field editCreativeText reads).
+  const instagramUserId = creative.instagram_user_id ?? null;
+  const igRefusal =
+    instagramUserId || allowDropIg
+      ? null
+      : `Refusing to swap the lead form on ad ${adId}: its creative ${creative.id} reads back with ` +
+        `no Instagram identity (instagram_user_id), so the rebuilt creative would carry none and ` +
+        `the ad's Instagram placements would run as the Page. Nothing was created or changed. ` +
+        `Check the ad in Ads Manager: if it should run under an Instagram account, fix that there ` +
+        `first. If it is Facebook-only, or dropping the IG identity is intended, pass ` +
+        `allow_drop_ig=true.`;
+
   if (dryRun) {
     const changed = previousFormId !== newFormId;
     return {
@@ -471,7 +490,9 @@ export async function swapAdLeadForm(
       new_form_id: newFormId,
       mode,
       changed,
-      would_refuse: changed ? await checkRulesBeforeCreate(adId, creative.id, carried, accessToken) : null,
+      would_refuse: changed
+        ? igRefusal ?? (await checkRulesBeforeCreate(adId, creative.id, carried, accessToken))
+        : null,
     };
   }
 
@@ -487,6 +508,8 @@ export async function swapAdLeadForm(
       changed: false,
     };
   }
+
+  if (igRefusal) throw new Error(igRefusal);
 
   const acct = ad.account_id.startsWith('act_') ? ad.account_id : `act_${ad.account_id}`;
   const newCta = { type: ctaType, value: { lead_gen_form_id: newFormId } };
@@ -511,7 +534,7 @@ export async function swapAdLeadForm(
 
     const oss = creative.object_story_spec;
     const ossOut: Record<string, unknown> = { page_id: oss?.page_id };
-    if (oss?.instagram_actor_id) ossOut.instagram_actor_id = oss.instagram_actor_id;
+    if (instagramUserId) ossOut.instagram_user_id = instagramUserId;
 
     body.object_story_spec = JSON.stringify(ossOut);
     body.asset_feed_spec = JSON.stringify(rebuilt);
@@ -532,8 +555,9 @@ export async function swapAdLeadForm(
     if (ld.name) linkData.name = ld.name;
     if (ld.description) linkData.description = ld.description;
 
-    const ossOut: Record<string, unknown> = { page_id: oss.page_id, link_data: linkData };
-    if (oss.instagram_actor_id) ossOut.instagram_actor_id = oss.instagram_actor_id;
+    const ossOut: Record<string, unknown> = { page_id: oss.page_id };
+    if (instagramUserId) ossOut.instagram_user_id = instagramUserId;
+    ossOut.link_data = linkData;
     body.object_story_spec = JSON.stringify(ossOut);
   }
 
