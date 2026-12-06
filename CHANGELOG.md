@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.5](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.4.4...mcp-meta-ads-incrementality-v0.4.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* send instagram_user_id on creative create and keep it through a lead-form swap ([#39](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/39)) ([4aafe7b](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/4aafe7bff4a633c78e31bf923285c6f014d5dcd6))
+
 ## [0.4.4](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.4.3...mcp-meta-ads-incrementality-v0.4.4) (2026-12-02)
 
 
