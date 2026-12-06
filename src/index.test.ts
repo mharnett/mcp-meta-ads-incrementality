@@ -394,6 +394,9 @@ describe('create-then-rebind tools refuse before the create, and dry_run reports
       'meta_ads_swap_ad_lead_form',
       { ad_id: AD, new_form_id: FORM },
       {
+        // v24 read shape: the IG identity is top-level. Present so this case
+        // reaches the placement-rule refusal it pins, not the IG-identity one.
+        instagram_user_id: '100000000000088',
         object_story_spec: {
           page_id: PAGE,
           link_data: {
