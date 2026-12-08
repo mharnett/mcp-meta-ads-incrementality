@@ -6,12 +6,12 @@
     "url": "https://github.com/mharnett/mcp-meta-ads-incrementality",
     "source": "github"
   },
-  "version": "0.4.5",
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "mcp-meta-ads-incrementality",
-      "version": "0.4.5",
+      "version": "0.5.0",
       "transport": {
         "type": "stdio"
       },

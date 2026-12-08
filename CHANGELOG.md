@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.4.5...mcp-meta-ads-incrementality-v0.5.0) (2026-12-08)
+
+
+### Features
+
+* per-placement images and video upload for creatives ([#41](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/41)) ([642d096](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/642d096ee29f279df9ccf3a9a886120e334ffebf))
+
 ## [0.4.5](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.4.4...mcp-meta-ads-incrementality-v0.4.5) (2026-12-06)
 
 
