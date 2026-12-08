@@ -65,6 +65,24 @@ export async function graphDelete<T>(
   return body;
 }
 
+/**
+ * Multipart POST, for file uploads (e.g. ad videos as `source`). The caller
+ * builds the FormData; the access token is appended here.
+ */
+export async function graphPostMultipart<T>(
+  path: string,
+  accessToken: string,
+  form: FormData,
+): Promise<T> {
+  form.set('access_token', accessToken);
+  const res = await fetch(`${GRAPH_BASE}/${path}`, { method: 'POST', body: form });
+  const json = (await res.json()) as T & GraphErrorBody;
+  if (!res.ok || json.error) {
+    throw new Error(`Meta Graph POST ${path} failed: ${formatGraphError(json.error, `HTTP ${res.status}`)}`);
+  }
+  return json;
+}
+
 export async function graphPost<T>(
   path: string,
   accessToken: string,

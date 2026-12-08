@@ -9,7 +9,7 @@
  * Image uploads use Meta's `bytes` form field (base64-encoded image data) —
  * keeps everything on the standard form-urlencoded POST shape used by lib/graph.
  */
-import { graphGet, graphPost } from '../lib/graph.js';
+import { graphGet, graphPost, graphPostMultipart } from '../lib/graph.js';
 import { pausedCreateStatus } from '../lib/create-status.js';
 
 function normalizeAccountId(accountId: string): string {
@@ -162,11 +162,28 @@ export interface CallToAction {
   value?: { link?: string; lead_gen_form_id?: string };
 }
 
+export interface PlacementImages {
+  /** 4:5 (or 1:1) image for Facebook/Instagram Feed and profile feed. */
+  feed_image_hash: string;
+  /** 9:16 image for Stories (and Reels, unless include_reels is false). */
+  vertical_image_hash: string;
+  /** Default true: the 9:16 image also serves Facebook and Instagram Reels. */
+  include_reels?: boolean;
+}
+
 export interface CreateAdCreativeInput {
   account_id: string;
   name: string;
   page_id: string;
   image_hash?: string;
+  /**
+   * Per-placement images: Feed gets feed_image_hash, Stories/Reels get
+   * vertical_image_hash. Builds a PLACEMENT asset_feed_spec (the shape Ads
+   * Manager writes for "customize media per placement"), with the lead form in
+   * asset_feed_spec.call_to_actions. Single text variant only; not combinable
+   * with image_hash or video_id.
+   */
+  placement_images?: PlacementImages;
   /** Ad-account video library id (from meta_ads_upload_video or Ads Manager). Routes the creative through object_story_spec.video_data instead of link_data. */
   video_id?: string;
   /** Optional thumbnail override for a video creative; Meta auto-generates one if omitted. */
@@ -206,7 +223,7 @@ export interface CreateAdCreativeResult {
   account_id: string;
   name: string;
   /** Whether the creative used asset_feed_spec (multi-variant) or legacy object_story_spec. */
-  mode: 'asset_feed_spec' | 'object_story_spec';
+  mode: 'asset_feed_spec' | 'object_story_spec' | 'placement';
   /**
    * Present only when an IG identity was requested: the instagram_user_id the
    * creative carries on read-back, or null when the read showed none or failed.
@@ -268,6 +285,137 @@ async function readBackInstagramIdentity(
   }
 }
 
+const FEED_LABEL = 'placement_feed';
+const VERTICAL_LABEL = 'placement_vertical';
+
+/**
+ * Per-placement image creative. Shape read back on 2026-12-08 from an Ads
+ * Manager-built lead-form ad with "customize media per placement" (creative
+ * 1024591760690307): images carry adlabels, each asset_customization_rule
+ * points at one by image_label, and the lead form lives in
+ * asset_feed_spec.call_to_actions — not in object_story_spec, which carries
+ * only the Page and IG identity. Dropping call_to_actions is the bug that
+ * shipped lead-form-less creatives from the Python meta-ads-mcp.
+ */
+async function createPlacementCreative(
+  input: CreateAdCreativeInput,
+  account: string,
+  instagramUserId: string | undefined,
+  callToAction: CallToAction | undefined,
+  text: { message: string[]; headline: string[]; description: string[] },
+  accessToken: string,
+): Promise<CreateAdCreativeResult> {
+  const p = input.placement_images!;
+  if (input.image_hash || input.video_id) {
+    throw new Error(
+      'createAdCreative: placement_images replaces image_hash and cannot be combined with video_id. Nothing was created.',
+    );
+  }
+  if (text.message.length > 1 || text.headline.length > 1 || text.description.length > 1) {
+    throw new Error(
+      'createAdCreative: placement_images takes one primary text, headline and description. Nothing was created.',
+    );
+  }
+  if (!p.feed_image_hash) throw new Error('createAdCreative: placement_images.feed_image_hash is required.');
+  if (!p.vertical_image_hash) throw new Error('createAdCreative: placement_images.vertical_image_hash is required.');
+
+  const includeReels = p.include_reels !== false;
+  const platforms = ['facebook', 'instagram'];
+  const cta = callToAction ?? { type: 'LEARN_MORE' };
+
+  const assetFeedSpec: Record<string, unknown> = {
+    images: [
+      { hash: p.feed_image_hash, adlabels: [{ name: FEED_LABEL }] },
+      { hash: p.vertical_image_hash, adlabels: [{ name: VERTICAL_LABEL }] },
+    ],
+    bodies: text.message.map((t) => ({ text: t })),
+    link_urls: [{ website_url: input.link }],
+    call_to_action_types: [cta.type],
+    ad_formats: ['SINGLE_IMAGE'],
+    optimization_type: 'PLACEMENT',
+    asset_customization_rules: [
+      {
+        customization_spec: {
+          publisher_platforms: platforms,
+          facebook_positions: ['feed', 'profile_feed'],
+          instagram_positions: ['stream', 'profile_feed'],
+        },
+        image_label: { name: FEED_LABEL },
+        priority: 1,
+      },
+      {
+        customization_spec: {
+          publisher_platforms: platforms,
+          facebook_positions: includeReels ? ['story', 'facebook_reels'] : ['story'],
+          instagram_positions: includeReels ? ['story', 'reels'] : ['story'],
+        },
+        image_label: { name: VERTICAL_LABEL },
+        priority: 2,
+      },
+    ],
+  };
+  if (cta.value) assetFeedSpec.call_to_actions = [cta];
+  if (text.headline.length) assetFeedSpec.titles = text.headline.map((t) => ({ text: t }));
+  if (text.description.length) assetFeedSpec.descriptions = text.description.map((t) => ({ text: t }));
+
+  const objectStorySpec: Record<string, unknown> = { page_id: input.page_id };
+  if (instagramUserId) objectStorySpec.instagram_user_id = instagramUserId;
+
+  const body: Record<string, string> = {
+    name: input.name,
+    object_story_spec: JSON.stringify(objectStorySpec),
+    asset_feed_spec: JSON.stringify(assetFeedSpec),
+  };
+  if (input.url_tags) body.url_tags = input.url_tags;
+
+  const res = await graphPost<{ id: string }>(`${account}/adcreatives`, accessToken, body);
+  const result: CreateAdCreativeResult = {
+    creative_id: res.id,
+    account_id: account,
+    name: input.name,
+    mode: 'placement',
+  };
+
+  const formId = cta.value?.lead_gen_form_id;
+  const warnings: string[] = [];
+  try {
+    const rb = await graphGet<{
+      instagram_user_id?: string;
+      asset_feed_spec?: {
+        call_to_actions?: Array<{ value?: { lead_gen_form_id?: string } }>;
+        asset_customization_rules?: unknown[];
+      };
+    }>(res.id, accessToken, { fields: 'id,instagram_user_id,asset_feed_spec' });
+    if (instagramUserId) {
+      result.instagram_user_id = rb.instagram_user_id ?? null;
+      if (rb.instagram_user_id !== instagramUserId) {
+        warnings.push(
+          `Creative ${res.id} reads back Instagram identity ${rb.instagram_user_id ?? 'none'}, not ${instagramUserId}. ` +
+            `Check it in Ads Manager before attaching it to an ad.`,
+        );
+      }
+    }
+    const afs = rb.asset_feed_spec ?? {};
+    if (formId && !(afs.call_to_actions ?? []).some((c) => c.value?.lead_gen_form_id === formId)) {
+      warnings.push(
+        `Creative ${res.id} reads back without lead form ${formId}. Do not attach it to a lead ad.`,
+      );
+    }
+    if ((afs.asset_customization_rules ?? []).length < 2) {
+      warnings.push(
+        `Creative ${res.id} reads back without both placement rules; Stories/Reels may show the feed image.`,
+      );
+    }
+  } catch (e) {
+    warnings.push(
+      `Creative ${res.id} was created, but the read-back failed: ${e instanceof Error ? e.message : String(e)}. ` +
+        `Check its lead form, IG identity and placement rules in Ads Manager.`,
+    );
+  }
+  if (warnings.length) result.warnings = warnings;
+  return result;
+}
+
 function collectVariants(single?: string, multi?: string[]): string[] {
   const out: string[] = [];
   if (multi && multi.length) out.push(...multi);
@@ -297,6 +445,14 @@ export async function createAdCreative(
     (input.lead_gen_form_id
       ? { type: 'SIGN_UP', value: { lead_gen_form_id: input.lead_gen_form_id } }
       : undefined);
+
+  if (input.placement_images) {
+    return createPlacementCreative(input, account, instagramUserId, callToAction, {
+      message: messages,
+      headline: headlines,
+      description: descriptions,
+    }, accessToken);
+  }
 
   const useAssetFeedSpec =
     messages.length > 1 || headlines.length > 1 || descriptions.length > 1;
@@ -474,4 +630,98 @@ export async function uploadImage(
     throw new Error('uploadImage: response missing images.bytes — Graph returned no hash.');
   }
   return { image_hash: first.hash, url: first.url, account_id: account };
+}
+
+/* ------------------------------------------------------------------------- */
+/* uploadVideo                                                                */
+/* ------------------------------------------------------------------------- */
+
+export interface UploadVideoInput {
+  account_id: string;
+  /** Local file path to the video (mp4/mov). */
+  video_path: string;
+  /** Optional title for the video in the ad account library. */
+  name?: string;
+  /** Default true: poll until Meta finishes processing, then return the thumbnail. */
+  wait_until_ready?: boolean;
+  /** How long to wait for processing. Default 300 seconds. */
+  timeout_seconds?: number;
+}
+
+export interface UploadVideoResult {
+  video_id: string;
+  account_id: string;
+  /** 'ready' after a completed wait; 'uploaded' when wait_until_ready=false. */
+  video_status: string;
+  /** Meta's preferred auto-generated thumbnail. Pass it as thumbnail_url to create_ad_creative. */
+  thumbnail_url?: string;
+}
+
+export interface UploadVideoOptions {
+  sleep?: (ms: number) => Promise<void>;
+  pollIntervalMs?: number;
+}
+
+/**
+ * Upload a video to the ad account library (POST /act_X/advideos, multipart
+ * `source`) and, by default, wait until Meta has processed it. A creative
+ * built on a video that is still processing fails or sticks in review, so
+ * this times out loudly rather than returning a half-ready id.
+ */
+export async function uploadVideo(
+  input: UploadVideoInput,
+  accessToken: string,
+  opts: UploadVideoOptions = {},
+): Promise<UploadVideoResult> {
+  if (!input.video_path) {
+    throw new Error('uploadVideo: video_path is required.');
+  }
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const pollIntervalMs = opts.pollIntervalMs ?? 5000;
+  const timeoutMs = (input.timeout_seconds ?? 300) * 1000;
+
+  const { readFileSync } = await import('node:fs');
+  const { basename } = await import('node:path');
+  const bytes = readFileSync(input.video_path);
+
+  const account = normalizeAccountId(input.account_id);
+  const form = new FormData();
+  form.set('source', new Blob([bytes], { type: 'video/mp4' }), basename(input.video_path));
+  if (input.name) form.set('name', input.name);
+  const up = await graphPostMultipart<{ id: string }>(`${account}/advideos`, accessToken, form);
+  const videoId = up.id;
+
+  if (input.wait_until_ready === false) {
+    return { video_id: videoId, account_id: account, video_status: 'uploaded' };
+  }
+
+  let waited = 0;
+  for (;;) {
+    const s = await graphGet<{ status?: { video_status?: string } }>(videoId, accessToken, {
+      fields: 'status',
+    });
+    const status = s.status?.video_status ?? 'unknown';
+    if (status === 'ready') break;
+    if (status === 'error') {
+      throw new Error(`uploadVideo: video ${videoId} failed processing (status error). Re-export and upload again.`);
+    }
+    if (waited >= timeoutMs) {
+      throw new Error(
+        `uploadVideo: video ${videoId} not ready after ${Math.round(waited / 1000)}s (status ${status}). ` +
+          `It is uploaded; check it in Ads Manager or retry later before building a creative.`,
+      );
+    }
+    await sleep(pollIntervalMs);
+    waited += pollIntervalMs;
+  }
+
+  const thumbs = await graphGet<{ data?: Array<{ uri: string; is_preferred?: boolean }> }>(
+    `${videoId}/thumbnails`,
+    accessToken,
+  );
+  const list = thumbs.data ?? [];
+  const preferred = list.find((t) => t.is_preferred) ?? list[0];
+  const result: UploadVideoResult = { video_id: videoId, account_id: account, video_status: 'ready' };
+  if (preferred) result.thumbnail_url = preferred.uri;
+  return result;
 }

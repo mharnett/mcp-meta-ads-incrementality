@@ -261,7 +261,10 @@ const TOOL_CREATE_AD_CREATIVE = {
     'description field, to avoid Meta forcing Dynamic Creative classification; (3) asset_feed_spec ' +
     '/ Flexible Ads (image only) when any of messages[]/headlines[]/descriptions[] has >1 entry — ' +
     'Meta then mix-and-matches variants per impression (cap 5 each). Pass lead_gen_form_id to ' +
-    'auto-wire the SIGN_UP CTA. Pair with meta_ads_upload_image for image_hash.',
+    'auto-wire the SIGN_UP CTA. Pair with meta_ads_upload_image for image_hash. (4) placement_images: ' +
+    'one 4:5 image for Feed and one 9:16 for Stories + Reels (PLACEMENT asset_feed_spec, lead form ' +
+    'kept in call_to_actions); read back, with warnings if Meta dropped the form or the rules. For ' +
+    'video, upload with meta_ads_upload_video and pass video_id + its thumbnail_url.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -269,6 +272,19 @@ const TOOL_CREATE_AD_CREATIVE = {
       name: { type: 'string' },
       page_id: { type: 'string' },
       image_hash: { type: 'string', description: 'From meta_ads_upload_image. Required for both single and asset_feed_spec image modes.' },
+      placement_images: {
+        type: 'object',
+        description:
+          'Per-placement images instead of image_hash: feed_image_hash (4:5) serves FB/IG Feed and ' +
+          'profile feed; vertical_image_hash (9:16) serves Stories and, unless include_reels is false, ' +
+          'Reels. One primary text/headline/description only; not combinable with image_hash or video_id.',
+        properties: {
+          feed_image_hash: { type: 'string' },
+          vertical_image_hash: { type: 'string' },
+          include_reels: { type: 'boolean', description: 'Default true.' },
+        },
+        required: ['feed_image_hash', 'vertical_image_hash'],
+      },
       video_id: { type: 'string', description: 'Ad-account video library id. Routes the creative through object_story_spec.video_data instead of link_data. Mutually exclusive with asset_feed_spec (multi-variant) mode.' },
       thumbnail_url: { type: 'string', description: 'Optional thumbnail override for a video creative; Meta auto-generates one if omitted.' },
       link: { type: 'string', description: 'Clickthrough URL.' },
@@ -362,6 +378,26 @@ const TOOL_UPLOAD_IMAGE = {
       image_path: { type: 'string', description: 'Local file path to read.' },
     },
     required: ['account_id'],
+  },
+} as const;
+
+const TOOL_UPLOAD_VIDEO = {
+  name: 'meta_ads_upload_video',
+  description:
+    'Upload a local video file to the ad account library and wait (default) until Meta finishes ' +
+    'processing it. Returns video_id and the preferred thumbnail_url; pass both to ' +
+    'meta_ads_create_ad_creative. Times out with an error naming the video id rather than ' +
+    'returning one that is still processing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      account_id: { type: 'string' },
+      video_path: { type: 'string', description: 'Local file path (mp4/mov).' },
+      name: { type: 'string', description: 'Optional title in the video library.' },
+      wait_until_ready: { type: 'boolean', description: 'Default true.' },
+      timeout_seconds: { type: 'number', description: 'Default 300.' },
+    },
+    required: ['account_id', 'video_path'],
   },
 } as const;
 
@@ -749,6 +785,7 @@ export const TOOLS = [
   TOOL_CREATE_AD_CREATIVE,
   TOOL_CREATE_AD,
   TOOL_UPLOAD_IMAGE,
+  TOOL_UPLOAD_VIDEO,
   TOOL_CREATE_LEADGEN_FORM,
   TOOL_CREATE_CUSTOM_AUDIENCE,
   TOOL_UPLOAD_USERS_TO_AUDIENCE,

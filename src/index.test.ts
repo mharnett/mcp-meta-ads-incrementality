@@ -18,6 +18,9 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 
 import { TOOLS } from './toolDefinitions.js';
 import { WRITE_DISABLED_MESSAGE, WRITE_TOOLS } from './writeGate.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ENABLE_TOOL } from './lib/create-status.js';
 
 const h = vi.hoisted(() => ({
@@ -93,6 +96,9 @@ const CREATIVE = '120000000000040';
 const PAGE = '100000000000099';
 const FORM = '100000000000088';
 const AUDIENCE = '120000000000050';
+// A few bytes on disk stand in for an mp4; the upload is mocked.
+const VIDEO_FIXTURE = join(mkdtempSync(join(tmpdir(), 'gate-vid-')), 'clip.mp4');
+writeFileSync(VIDEO_FIXTURE, 'not-really-an-mp4');
 // 1x1 transparent PNG.
 const PIXEL_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -127,6 +133,7 @@ const WRITE_TOOL_ARGS: Record<string, Record<string, unknown>> = {
   },
   meta_ads_create_ad: { account_id: ACCOUNT, name: 'Gate Test Ad', adset_id: ADSET, creative_id: CREATIVE },
   meta_ads_upload_image: { account_id: ACCOUNT, image_bytes: PIXEL_PNG_B64 },
+  meta_ads_upload_video: { account_id: ACCOUNT, video_path: VIDEO_FIXTURE, wait_until_ready: false },
   meta_ads_create_leadgen_form: {
     page_id: PAGE,
     name: 'Gate Test Form',

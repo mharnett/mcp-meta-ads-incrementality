@@ -23,6 +23,7 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'meta_ads_create_ad_creative',
   'meta_ads_create_ad',
   'meta_ads_upload_image',
+  'meta_ads_upload_video',
   'meta_ads_create_leadgen_form',
   'meta_ads_create_custom_audience',
   'meta_ads_upload_users_to_audience',
