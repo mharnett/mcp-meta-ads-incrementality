@@ -40,7 +40,7 @@ Add this to `~/Library/Application Support/Claude/claude_desktop_config.json` (m
 
 ## Status
 
-`v0.4.x` — 20 tools: 3 read-only tools (always available) plus 17 write tools that appear only when `META_ADS_MCP_WRITE=true`. The read-only three are incrementality-first insights, ad listing and URL-tag reads; the write surface covers campaign/ad-set/ad/creative builds, audiences, lead forms, budgets, URL-tag updates and lifecycle. Comprehensive unit-test coverage of the incrementality math, attribution-window handling, and Meta SDK request shape. Write tools support `dry_run` where marked; we recommend testing writes against a sandboxed account first.
+`v0.4.x` — 21 tools: 3 read-only tools (always available) plus 18 write tools that appear only when `META_ADS_MCP_WRITE=true`. The read-only three are incrementality-first insights, ad listing and URL-tag reads; the write surface covers campaign/ad-set/ad/creative builds, audiences, lead forms, budgets, URL-tag updates and lifecycle. Comprehensive unit-test coverage of the incrementality math, attribution-window handling, and Meta SDK request shape. Write tools support `dry_run` where marked; we recommend testing writes against a sandboxed account first.
 
 This package is not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc. "Meta" and "Facebook" are trademarks of Meta Platforms, Inc.
 
@@ -101,6 +101,7 @@ Only the three read tools are exposed by default: `meta_ads_insights_incremental
 | `meta_ads_create_ad_creative` | Create a single-image ad creative |
 | `meta_ads_create_ad` | Create an ad from an ad set + creative |
 | `meta_ads_upload_image` | Upload an image, returns `image_hash` + CDN URL |
+| `meta_ads_upload_video` | Upload a video, wait until processed, return `video_id` + thumbnail URL |
 | **Audiences & lead forms** | |
 | `meta_ads_create_custom_audience` | Create an empty Custom Audience |
 | `meta_ads_upload_users_to_audience` | Upload (hashed) user records to a Custom Audience |

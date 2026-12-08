@@ -50,7 +50,7 @@ describe('writeGate', () => {
       expect(overlap).toEqual([]);
     });
 
-    it('gates all 17 known mutating tools', () => {
+    it('gates all 18 known mutating tools', () => {
       expect([...WRITE_TOOLS].sort()).toEqual(
         [
           'meta_ads_update_ad_url_tags',
@@ -60,6 +60,7 @@ describe('writeGate', () => {
           'meta_ads_create_ad_creative',
           'meta_ads_create_ad',
           'meta_ads_upload_image',
+          'meta_ads_upload_video',
           'meta_ads_create_leadgen_form',
           'meta_ads_create_custom_audience',
           'meta_ads_upload_users_to_audience',

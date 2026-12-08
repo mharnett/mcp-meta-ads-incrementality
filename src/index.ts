@@ -45,11 +45,13 @@ import {
   createAdCreative,
   createAd,
   uploadImage,
+  uploadVideo,
   type CreateCampaignInput,
   type CreateAdSetInput,
   type CreateAdCreativeInput,
   type CreateAdInput,
   type UploadImageInput,
+  type UploadVideoInput,
 } from './tools/campaign-build.js';
 import {
   createLeadgenForm,
@@ -273,6 +275,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
       case 'meta_ads_upload_image': {
         const r = await uploadImage((args ?? {}) as unknown as UploadImageInput, accessToken);
+        return { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }] };
+      }
+      case 'meta_ads_upload_video': {
+        const r = await uploadVideo((args ?? {}) as unknown as UploadVideoInput, accessToken);
         return { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }] };
       }
       case 'meta_ads_create_leadgen_form': {
