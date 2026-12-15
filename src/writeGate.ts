@@ -31,6 +31,8 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'meta_ads_update_object_status',
   'meta_ads_update_budget',
   'meta_ads_delete_object',
+  'meta_ads_update_campaign',
+  'meta_ads_update_adset',
 ]);
 
 const gate = createWriteGate({

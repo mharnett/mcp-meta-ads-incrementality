@@ -71,6 +71,16 @@ import {
   type UpdateBudgetInput,
   type DeleteObjectInput,
 } from './tools/lifecycle.js';
+import {
+  getCampaign,
+  getAdSet,
+  getAd,
+  getCreative,
+  updateCampaign,
+  updateAdSet,
+  type UpdateCampaignInput,
+  type UpdateAdSetInput,
+} from './tools/objects.js';
 import { validateName } from './lib/naming-standards.js';
 import { resolveCredentials } from './credentials.js';
 import { TOOLS } from './toolDefinitions.js';
@@ -256,6 +266,30 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           Boolean(force),
         );
         return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+      }
+      case 'meta_ads_get_campaign':
+      case 'meta_ads_get_adset':
+      case 'meta_ads_get_ad':
+      case 'meta_ads_get_creative': {
+        const [idField, read] = {
+          meta_ads_get_campaign: ['campaign_id', getCampaign],
+          meta_ads_get_adset: ['adset_id', getAdSet],
+          meta_ads_get_ad: ['ad_id', getAd],
+          meta_ads_get_creative: ['creative_id', getCreative],
+        }[name] as [string, typeof getCampaign];
+        const a = (args ?? {}) as Record<string, unknown>;
+        const id = a[idField];
+        if (typeof id !== 'string' || !id) throw new Error(`${idField} is required`);
+        const r = await read({ id, fields: a.fields as string[] | undefined }, accessToken);
+        return { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }] };
+      }
+      case 'meta_ads_update_campaign': {
+        const r = await updateCampaign((args ?? {}) as unknown as UpdateCampaignInput, accessToken);
+        return { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }] };
+      }
+      case 'meta_ads_update_adset': {
+        const r = await updateAdSet((args ?? {}) as unknown as UpdateAdSetInput, accessToken);
+        return { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }] };
       }
       case 'meta_ads_create_campaign': {
         const r = await createCampaign((args ?? {}) as unknown as CreateCampaignInput, accessToken);

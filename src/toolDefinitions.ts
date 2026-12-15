@@ -771,6 +771,118 @@ const TOOL_EDIT_CREATIVE_TEXT = {
   },
 } as const;
 
+const FIELDS_PARAM = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'Optional Graph fields to return instead of the default read-back set.',
+} as const;
+
+const TOOL_GET_CAMPAIGN = {
+  name: 'meta_ads_get_campaign',
+  description:
+    'Read a Meta campaign: name, objective, status and effective_status, budgets, budget_remaining, ' +
+    'spend_cap (cents), bid strategy, special ad categories, start/stop time. Pass fields to override.',
+  inputSchema: {
+    type: 'object',
+    properties: { campaign_id: { type: 'string' }, fields: FIELDS_PARAM },
+    required: ['campaign_id'],
+  },
+} as const;
+
+const TOOL_GET_ADSET = {
+  name: 'meta_ads_get_adset',
+  description:
+    'Read a Meta ad set: status and effective_status, daily/lifetime budget (cents), bid strategy, ' +
+    'optimization goal, billing event, promoted_object, destination_type, attribution_spec, full ' +
+    'targeting, start/end time. Pass fields to override (e.g. add is_incremental_attribution_enabled).',
+  inputSchema: {
+    type: 'object',
+    properties: { adset_id: { type: 'string' }, fields: FIELDS_PARAM },
+    required: ['adset_id'],
+  },
+} as const;
+
+const TOOL_GET_AD = {
+  name: 'meta_ads_get_ad',
+  description:
+    'Read a Meta ad: status and effective_status, ad set and campaign ids, creative id and name, ' +
+    'tracking_specs, issues_info and ad_review_feedback. Pass fields to override.',
+  inputSchema: {
+    type: 'object',
+    properties: { ad_id: { type: 'string' }, fields: FIELDS_PARAM },
+    required: ['ad_id'],
+  },
+} as const;
+
+const TOOL_GET_CREATIVE = {
+  name: 'meta_ads_get_creative',
+  description:
+    'Read a Meta ad creative: object_story_spec (page, link, copy, CTA, Instagram user), ' +
+    'asset_feed_spec, url_tags, call_to_action_type, image hash and URL. Pass fields to override.',
+  inputSchema: {
+    type: 'object',
+    properties: { creative_id: { type: 'string' }, fields: FIELDS_PARAM },
+    required: ['creative_id'],
+  },
+} as const;
+
+const TOOL_UPDATE_CAMPAIGN = {
+  name: 'meta_ads_update_campaign',
+  description:
+    'Update campaign fields: name, spend_cap (cents), bid_strategy, stop_time. Sends only the fields ' +
+    'given. Refuses status (use meta_ads_update_object_status), budgets (use meta_ads_update_budget) ' +
+    'and any other field, before calling Meta.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      campaign_id: { type: 'string' },
+      name: { type: 'string' },
+      spend_cap: { type: 'number', description: 'Cents.' },
+      bid_strategy: {
+        type: 'string',
+        enum: ['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP', 'LOWEST_COST_WITH_MIN_ROAS'],
+      },
+      stop_time: { type: 'string', description: 'ISO 8601.' },
+    },
+    required: ['campaign_id'],
+  },
+} as const;
+
+const TOOL_UPDATE_ADSET = {
+  name: 'meta_ads_update_adset',
+  description:
+    'Update ad set fields: name, targeting (full spec, replaces the old one), attribution_spec, ' +
+    'is_incremental_attribution_enabled, bid_strategy, bid_amount (cents), start_time, end_time. ' +
+    'Sends only the fields given. Refuses status and budgets (they have their own tools) and ' +
+    'create-time-only fields such as optimization_goal and promoted_object, before calling Meta. ' +
+    'Meta may refuse an attribution change once the ad set has delivered.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      adset_id: { type: 'string' },
+      name: { type: 'string' },
+      targeting: { type: 'object', description: 'Full Meta targeting spec; replaces the current one.' },
+      attribution_spec: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { event_type: { type: 'string' }, window_days: { type: 'number' } },
+          required: ['event_type', 'window_days'],
+        },
+      },
+      is_incremental_attribution_enabled: { type: 'boolean' },
+      bid_strategy: {
+        type: 'string',
+        enum: ['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP'],
+      },
+      bid_amount: { type: 'number', description: 'Cents.' },
+      start_time: { type: 'string' },
+      end_time: { type: 'string' },
+    },
+    required: ['adset_id'],
+  },
+} as const;
+
 export const TOOLS = [
   TOOL_INSIGHTS_INCREMENTALITY,
   TOOL_LIST_ADS_IN_CAMPAIGN,
@@ -793,4 +905,10 @@ export const TOOLS = [
   TOOL_UPDATE_OBJECT_STATUS,
   TOOL_UPDATE_BUDGET,
   TOOL_DELETE_OBJECT,
+  TOOL_GET_CAMPAIGN,
+  TOOL_GET_ADSET,
+  TOOL_GET_AD,
+  TOOL_GET_CREATIVE,
+  TOOL_UPDATE_CAMPAIGN,
+  TOOL_UPDATE_ADSET,
 ];
