@@ -158,7 +158,17 @@ const WRITE_TOOL_ARGS: Record<string, Record<string, unknown>> = {
   meta_ads_update_object_status: { object_id: CAMPAIGN, status: 'PAUSED' },
   meta_ads_update_budget: { object_id: ADSET, daily_budget: 5000 },
   meta_ads_delete_object: { object_id: AD },
+  meta_ads_update_campaign: { campaign_id: CAMPAIGN, spend_cap: 100000 },
+  meta_ads_update_adset: { adset_id: ADSET, is_incremental_attribution_enabled: true },
 };
+
+/** Object reads: each must reach GET /{id} with writes disabled. */
+const OBJECT_READS: Array<[string, Record<string, unknown>, string]> = [
+  ['meta_ads_get_campaign', { campaign_id: CAMPAIGN }, CAMPAIGN],
+  ['meta_ads_get_adset', { adset_id: ADSET }, ADSET],
+  ['meta_ads_get_ad', { ad_id: AD }, AD],
+  ['meta_ads_get_creative', { creative_id: CREATIVE }, CREATIVE],
+];
 
 function textOf(result: unknown): string {
   const content = ((result as { content?: unknown }).content ?? []) as Array<{ type: string; text?: string }>;
@@ -247,6 +257,25 @@ describe('index.ts CallTool handler: write gate at the call site', () => {
       const names = tools.map((t) => t.name);
       for (const name of writeNames) expect(names).toContain(name);
     });
+  });
+});
+
+describe('index.ts CallTool handler: object reads', () => {
+  for (const [name, args, id] of OBJECT_READS) {
+    it(`${name} GETs /${id} with writes disabled`, async () => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).toBeFalsy();
+      expect(fetchCalls).toHaveLength(1);
+      expect(fetchCalls[0]!.method).toBe('GET');
+      expect(new URL(fetchCalls[0]!.url).pathname.endsWith(`/${id}`)).toBe(true);
+      expect(new URL(fetchCalls[0]!.url).searchParams.get('fields')).toBeTruthy();
+    });
+  }
+
+  it('lists every object read with writes disabled', async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    for (const [name] of OBJECT_READS) expect(names).toContain(name);
   });
 });
 

@@ -102,6 +102,11 @@ Only the three read tools are exposed by default: `meta_ads_insights_incremental
 | `meta_ads_create_ad` | Create an ad from an ad set + creative |
 | `meta_ads_upload_image` | Upload an image, returns `image_hash` + CDN URL |
 | `meta_ads_upload_video` | Upload a video, wait until processed, return `video_id` + thumbnail URL |
+| **Reads** | |
+| `meta_ads_get_campaign` | Read a campaign: status, effective status, budgets, `spend_cap` |
+| `meta_ads_get_adset` | Read an ad set: budget, targeting, optimization, `promoted_object`, attribution |
+| `meta_ads_get_ad` | Read an ad: status, effective status, creative, review feedback |
+| `meta_ads_get_creative` | Read a creative: copy, link, CTA, `url_tags`, image |
 | **Audiences & lead forms** | |
 | `meta_ads_create_custom_audience` | Create an empty Custom Audience |
 | `meta_ads_upload_users_to_audience` | Upload (hashed) user records to a Custom Audience |
@@ -116,6 +121,8 @@ Only the three read tools are exposed by default: `meta_ads_insights_incremental
 | **Lifecycle & edits** | |
 | `meta_ads_update_object_status` | Pause/activate a campaign, ad set, or ad |
 | `meta_ads_update_budget` | Update daily/lifetime budget on a campaign or ad set |
+| `meta_ads_update_campaign` | Update a campaign's name, `spend_cap`, bid strategy or stop time |
+| `meta_ads_update_adset` | Update an ad set's name, targeting, attribution, bid or schedule |
 | `meta_ads_rebind_ad_creative` | Point an ad at a different creative |
 | `meta_ads_edit_creative_text` | Edit messages/headlines/descriptions on an ad |
 | `meta_ads_delete_object` | Permanently delete a campaign/ad set/ad/creative/audience |

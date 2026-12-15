@@ -16,6 +16,10 @@ import {
  */
 const READ_TOOLS = [
   'meta_ads_insights_incrementality',
+  'meta_ads_get_campaign',
+  'meta_ads_get_adset',
+  'meta_ads_get_ad',
+  'meta_ads_get_creative',
   'meta_ads_list_ads_in_campaign',
   'meta_ads_get_ad_url_tags',
 ];
@@ -50,11 +54,13 @@ describe('writeGate', () => {
       expect(overlap).toEqual([]);
     });
 
-    it('gates all 18 known mutating tools', () => {
+    it('gates all 20 known mutating tools', () => {
       expect([...WRITE_TOOLS].sort()).toEqual(
         [
           'meta_ads_update_ad_url_tags',
           'meta_ads_rename_ad',
+          'meta_ads_update_campaign',
+          'meta_ads_update_adset',
           'meta_ads_create_campaign',
           'meta_ads_create_adset',
           'meta_ads_create_ad_creative',
