@@ -271,6 +271,33 @@ describe('createAdSet', () => {
     expect(calls[0]?.body.get('is_incremental_attribution_enabled')).toBe('true');
   });
 
+  it('defaults to incremental attribution for website conversion ad sets', async () => {
+    const { calls } = setupFetchMock([{ id: '1' }]);
+    await createAdSet({ ...base, optimization_goal: 'OFFSITE_CONVERSIONS' }, TOKEN);
+    expect(calls[0]?.body.get('is_incremental_attribution_enabled')).toBe('true');
+  });
+
+  it('defaults to incremental attribution for VALUE ad sets', async () => {
+    const { calls } = setupFetchMock([{ id: '1' }]);
+    await createAdSet({ ...base, optimization_goal: 'VALUE' }, TOKEN);
+    expect(calls[0]?.body.get('is_incremental_attribution_enabled')).toBe('true');
+  });
+
+  it('keeps an explicit is_incremental_attribution_enabled=false on a conversion ad set', async () => {
+    const { calls } = setupFetchMock([{ id: '1' }]);
+    await createAdSet(
+      { ...base, optimization_goal: 'OFFSITE_CONVERSIONS', is_incremental_attribution_enabled: false },
+      TOKEN,
+    );
+    expect(calls[0]?.body.get('is_incremental_attribution_enabled')).toBe('false');
+  });
+
+  it('sends no incremental attribution flag for on-ad lead form ad sets by default', async () => {
+    const { calls } = setupFetchMock([{ id: '1' }]);
+    await createAdSet(base, TOKEN); // LEAD_GENERATION
+    expect(calls[0]?.body.has('is_incremental_attribution_enabled')).toBe(false);
+  });
+
   it('passes destination_type for ON_AD lead gen', async () => {
     const { calls } = setupFetchMock([{ id: '1' }]);
     await createAdSet({ ...base, daily_budget: 7500, destination_type: 'ON_AD' }, TOKEN);

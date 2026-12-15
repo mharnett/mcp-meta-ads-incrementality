@@ -107,6 +107,16 @@ export interface CreateAdSetResult {
   status: string;
 }
 
+/**
+ * Conversion goals that get Meta's Incremental attribution unless the caller passes
+ * is_incremental_attribution_enabled explicitly. Other goals (on-ad lead forms, reach,
+ * clicks) send no flag, so Meta keeps its own default for them.
+ */
+const INCREMENTAL_ATTRIBUTION_DEFAULT_GOALS: ReadonlySet<string> = new Set([
+  'OFFSITE_CONVERSIONS',
+  'VALUE',
+]);
+
 export async function createAdSet(
   input: CreateAdSetInput,
   accessToken: string,
@@ -137,8 +147,11 @@ export async function createAdSet(
   if (input.promoted_object) body.promoted_object = JSON.stringify(input.promoted_object);
   if (input.destination_type) body.destination_type = input.destination_type;
   if (input.attribution_spec) body.attribution_spec = JSON.stringify(input.attribution_spec);
-  if (input.is_incremental_attribution_enabled !== undefined) {
-    body.is_incremental_attribution_enabled = String(input.is_incremental_attribution_enabled);
+  const incremental =
+    input.is_incremental_attribution_enabled ??
+    (INCREMENTAL_ATTRIBUTION_DEFAULT_GOALS.has(input.optimization_goal) ? true : undefined);
+  if (incremental !== undefined) {
+    body.is_incremental_attribution_enabled = String(incremental);
   }
   if (input.start_time) body.start_time = input.start_time;
   if (input.end_time) body.end_time = input.end_time;

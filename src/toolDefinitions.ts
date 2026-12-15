@@ -203,9 +203,9 @@ const TOOL_CREATE_ADSET = {
     'Create a Meta ad set inside an existing campaign. Always created PAUSED; any other status is ' +
     'refused (enable with meta_ads_update_object_status). For ON_AD lead-gen ' +
     'ad sets, pass destination_type="ON_AD" and promoted_object={page_id}. For OFFSITE ' +
-    'conversions, promoted_object={page_id, pixel_id, custom_event_type}. Pass is_incremental_' +
-    'attribution_enabled=true to switch to Meta\'s Incremental Conversions optimization (per ' +
-    'agency guidance). Budget required: daily_budget OR lifetime_budget (not both, not neither ' +
+    'conversions, promoted_object={page_id, pixel_id, custom_event_type}. OFFSITE_CONVERSIONS and ' +
+    'VALUE ad sets default to Meta\'s Incremental attribution (is_incremental_attribution_enabled=' +
+    'true); pass false to opt out. Other goals send no flag unless you pass one. Budget required: daily_budget OR lifetime_budget (not both, not neither ' +
     'unless inheriting from a CBO campaign).',
   inputSchema: {
     type: 'object',
