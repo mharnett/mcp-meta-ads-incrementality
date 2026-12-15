@@ -40,7 +40,7 @@ Add this to `~/Library/Application Support/Claude/claude_desktop_config.json` (m
 
 ## Status
 
-`v0.4.x` — 21 tools: 3 read-only tools (always available) plus 18 write tools that appear only when `META_ADS_MCP_WRITE=true`. The read-only three are incrementality-first insights, ad listing and URL-tag reads; the write surface covers campaign/ad-set/ad/creative builds, audiences, lead forms, budgets, URL-tag updates and lifecycle. Comprehensive unit-test coverage of the incrementality math, attribution-window handling, and Meta SDK request shape. Write tools support `dry_run` where marked; we recommend testing writes against a sandboxed account first.
+27 tools: 7 read-only tools (always available) plus 20 write tools that appear only when `META_ADS_MCP_WRITE=true`. The read tools cover incrementality-first insights, ad listing, URL-tag reads and campaign, ad set, ad and creative reads. The write tools cover campaign, ad set, ad and creative builds and updates, audiences, lead forms, budgets, URL-tag updates and lifecycle. Unit tests cover the incrementality math, attribution-window handling and the Meta API request shape. Some write tools support `dry_run` (marked below); test writes against a sandbox account first. See the [changelog](https://github.com/mharnett/mcp-meta-ads-incrementality/blob/main/CHANGELOG.md) for the current version.
 
 This package is not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc. "Meta" and "Facebook" are trademarks of Meta Platforms, Inc.
 
@@ -89,7 +89,7 @@ Claude Desktop or Claude Code, in `.mcp.json`:
 
 ## Tools
 
-Only the three read tools are exposed by default: `meta_ads_insights_incrementality`, `meta_ads_list_ads_in_campaign` and `meta_ads_get_ad_url_tags`. The other 17 need `META_ADS_MCP_WRITE=true`.
+Only the 7 read tools are exposed by default: `meta_ads_insights_incrementality`, `meta_ads_list_ads_in_campaign`, `meta_ads_get_ad_url_tags`, `meta_ads_get_campaign`, `meta_ads_get_adset`, `meta_ads_get_ad` and `meta_ads_get_creative`. The other 20 need `META_ADS_MCP_WRITE=true`.
 
 | Tool | What it does |
 |---|---|
@@ -112,7 +112,7 @@ Only the three read tools are exposed by default: `meta_ads_insights_incremental
 | `meta_ads_upload_users_to_audience` | Upload (hashed) user records to a Custom Audience |
 | `meta_ads_create_lookalike_audience` | Create a Lookalike seeded from a Custom Audience |
 | `meta_ads_create_leadgen_form` | Create a lead-gen Instant Form on a Page |
-| `meta_ads_swap_ad_lead_form` | Swap the lead form on an existing ad (rebuild + rebind creative) |
+| `meta_ads_swap_ad_lead_form` | Swap the lead form on an existing ad (rebuild + rebind creative; supports `dry_run`) |
 | **URL tags & naming** | |
 | `meta_ads_list_ads_in_campaign` | List ads with id, name, status, creative_id — discovery step for tag sweeps |
 | `meta_ads_get_ad_url_tags` | Read an ad's current `url_tags` + clickthrough link |
@@ -123,8 +123,8 @@ Only the three read tools are exposed by default: `meta_ads_insights_incremental
 | `meta_ads_update_budget` | Update daily/lifetime budget on a campaign or ad set |
 | `meta_ads_update_campaign` | Update a campaign's name, `spend_cap`, bid strategy or stop time |
 | `meta_ads_update_adset` | Update an ad set's name, targeting, attribution, bid or schedule |
-| `meta_ads_rebind_ad_creative` | Point an ad at a different creative |
-| `meta_ads_edit_creative_text` | Edit messages/headlines/descriptions on an ad |
+| `meta_ads_rebind_ad_creative` | Point an ad at a different creative (supports `dry_run`) |
+| `meta_ads_edit_creative_text` | Edit messages/headlines/descriptions on an ad (supports `dry_run`) |
 | `meta_ads_delete_object` | Permanently delete a campaign/ad set/ad/creative/audience |
 
 ### `meta_ads_insights_incrementality`
