@@ -9,7 +9,7 @@ import { WRITE_TOOLS } from './writeGate.js';
  * once (it said 21 tools after the server had 27), so pin them to the source:
  * TOOLS is what the server registers, WRITE_TOOLS is what the write gate hides.
  */
-const README = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
+const README = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 const ALL = TOOLS.map((t) => t.name);
 const WRITES = ALL.filter((n) => WRITE_TOOLS.has(n));
