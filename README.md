@@ -1,5 +1,10 @@
 # mcp-meta-ads-incrementality
 
+[![npm version](https://img.shields.io/npm/v/mcp-meta-ads-incrementality)](https://www.npmjs.com/package/mcp-meta-ads-incrementality)
+[![npm downloads](https://img.shields.io/npm/dm/mcp-meta-ads-incrementality)](https://www.npmjs.com/package/mcp-meta-ads-incrementality)
+[![GitHub stars](https://img.shields.io/github/stars/mharnett/mcp-meta-ads-incrementality)](https://github.com/mharnett/mcp-meta-ads-incrementality)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 > An MCP server for Meta Marketing API insights, built around incrementality.
 > The default attribution window is `incrementality`, not `7d_click + 1d_view`.
 
