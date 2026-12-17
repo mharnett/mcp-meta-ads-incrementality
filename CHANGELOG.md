@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.5.0...mcp-meta-ads-incrementality-v0.6.0) (2026-12-16)
+
+
+### Features
+
+* campaign, ad set, ad and creative reads; campaign and ad set updates ([#45](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/45)) ([7254576](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/7254576380ac95e26859aaddfb5cc28ac8f878a4))
+* default conversion ad sets to Meta's Incremental attribution ([#43](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/43)) ([2a9c3cb](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/2a9c3cbe833270010ded2bbb613d4c087dfc51ee))
+
 ## [0.5.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.4.5...mcp-meta-ads-incrementality-v0.5.0) (2026-12-08)
 
 
