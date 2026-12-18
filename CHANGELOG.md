@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.6.0...mcp-meta-ads-incrementality-v0.7.0) (2026-12-18)
+
+
+### Features
+
+* **create_ad_creative:** accept creative_features_spec with read-back ([#50](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/50)) ([f4ea748](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/f4ea748485830f80c66b1c4d70230cbb84293b70))
+
 ## [0.6.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.5.0...mcp-meta-ads-incrementality-v0.6.0) (2026-12-16)
 
 
