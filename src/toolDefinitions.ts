@@ -264,7 +264,9 @@ const TOOL_CREATE_AD_CREATIVE = {
     'auto-wire the SIGN_UP CTA. Pair with meta_ads_upload_image for image_hash. (4) placement_images: ' +
     'one 4:5 image for Feed and one 9:16 for Stories + Reels (PLACEMENT asset_feed_spec, lead form ' +
     'kept in call_to_actions); read back, with warnings if Meta dropped the form or the rules. For ' +
-    'video, upload with meta_ads_upload_video and pass video_id + its thumbnail_url.',
+    'video, upload with meta_ads_upload_video and pass video_id + its thumbnail_url. ' +
+    'creative_features_spec sets Advantage+ enhancements (OPT_IN/OPT_OUT per feature) at create time ' +
+    'and is read back, with warnings for any feature Meta changed or dropped.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -341,6 +343,25 @@ const TOOL_CREATE_AD_CREATIVE = {
           'DEPRECATED: Meta rejects instagram_actor_id from Graph v22. Use instagram_user_id. ' +
           'Still accepted as an alias and sent as instagram_user_id; refused if both are given ' +
           'and differ.',
+      },
+      creative_features_spec: {
+        type: 'object',
+        description:
+          'Optional Advantage+ creative enhancements: feature name -> {enroll_status: OPT_IN|OPT_OUT}, ' +
+          'e.g. {"image_touchups":{"enroll_status":"OPT_IN"},"text_generation":{"enroll_status":"OPT_OUT"}}. ' +
+          'Sent as degrees_of_freedom_spec.creative_features_spec in every mode. Set at create time only; ' +
+          'it cannot be changed on an existing creative. Catalog-only features such as ' +
+          'image_background_gen fail on non-catalog ads with "No catalog selected". Text features ' +
+          '(text_generation, text_optimizations) set to OPT_IN can swap the ad onto an AI-copy ' +
+          'DEGREES_OF_FREEDOM creative on activation. The creative is read back: the result reports each ' +
+          'feature\'s stored enroll_status and warns on any requested feature Meta changed or dropped.',
+        additionalProperties: {
+          type: 'object',
+          properties: {
+            enroll_status: { type: 'string', enum: ['OPT_IN', 'OPT_OUT'] },
+          },
+          required: ['enroll_status'],
+        },
       },
     },
     required: ['account_id', 'name', 'page_id', 'link'],

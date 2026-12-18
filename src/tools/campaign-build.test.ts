@@ -6,6 +6,7 @@ import {
   createAd,
   uploadImage,
 } from './campaign-build.js';
+import { TOOLS } from '../toolDefinitions.js';
 
 /* ------------------------------------------------------------------------- */
 /* Fetch mocking                                                              */
@@ -626,6 +627,286 @@ describe('createAdCreative: Instagram identity', () => {
     const r = await createAdCreative(base, TOKEN);
     expect(calls).toHaveLength(1);
     expect(r).not.toHaveProperty('warnings');
+  });
+});
+
+/* ========================================================================= */
+/* createAdCreative: creative_features_spec                                   */
+/* ========================================================================= */
+
+/**
+ * Advantage+ creative enhancements. Meta takes them as a top-level
+ * `degrees_of_freedom_spec` form field on act_N/adcreatives (a sibling of
+ * object_story_spec / asset_feed_spec), settable at create time only, and
+ * silently drops ineligible OPT_IN features — hence the read-back.
+ */
+describe('createAdCreative: creative_features_spec', () => {
+  const base = {
+    account_id: 'act_123',
+    name: 'CR1',
+    page_id: '111',
+    image_hash: 'hash_abc',
+    link: 'https://example.com/lp',
+    message: 'Primary text here',
+  };
+  const SPEC = {
+    image_touchups: { enroll_status: 'OPT_IN' as const },
+    text_generation: { enroll_status: 'OPT_OUT' as const },
+  };
+  const matchingReadBack = {
+    id: 'cr_1',
+    degrees_of_freedom_spec: { creative_features_spec: SPEC },
+  };
+  type Input = Parameters<typeof createAdCreative>[0];
+
+  const modes: Array<{ mode: string; input: Input; readBack: Record<string, unknown> }> = [
+    { mode: 'link_data', input: base, readBack: matchingReadBack },
+    { mode: 'video_data', input: { ...base, image_hash: undefined, video_id: 'v_1' }, readBack: matchingReadBack },
+    {
+      mode: 'asset_feed_spec',
+      input: { ...base, message: undefined, messages: ['A', 'B'] },
+      readBack: matchingReadBack,
+    },
+    {
+      mode: 'placement_images',
+      input: {
+        ...base,
+        image_hash: undefined,
+        placement_images: { feed_image_hash: 'h_feed', vertical_image_hash: 'h_vert' },
+      },
+      readBack: {
+        ...matchingReadBack,
+        asset_feed_spec: { optimization_type: 'PLACEMENT', asset_customization_rules: [{}, {}] },
+      },
+    },
+  ];
+
+  for (const { mode, input, readBack } of modes) {
+    it(`${mode}: sends top-level degrees_of_freedom_spec={creative_features_spec}`, async () => {
+      const { calls } = setupFetchMock([{ id: 'cr_1' }, readBack]);
+      await createAdCreative({ ...input, creative_features_spec: SPEC }, TOKEN);
+      expect(calls[0]!.method).toBe('POST');
+      expect(calls[0]!.url).toMatch(/act_123\/adcreatives/);
+      const dof = calls[0]!.body.get('degrees_of_freedom_spec');
+      expect(dof).not.toBeNull();
+      expect(JSON.parse(dof!)).toEqual({ creative_features_spec: SPEC });
+      const oss = JSON.parse(calls[0]!.body.get('object_story_spec')!);
+      expect(oss).not.toHaveProperty('degrees_of_freedom_spec');
+      expect(JSON.stringify(oss)).not.toMatch(/creative_features_spec/);
+    });
+
+    it(`${mode}: omits degrees_of_freedom_spec when no spec is given`, async () => {
+      const { calls } = setupFetchMock([{ id: 'cr_1' }, readBack]);
+      await createAdCreative(input, TOKEN);
+      expect(calls[0]!.body.get('degrees_of_freedom_spec')).toBeNull();
+      expect(calls[0]!.body.has('degrees_of_freedom_spec')).toBe(false);
+    });
+  }
+
+  it('does no feature read-back when no spec is given (link_data)', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }]);
+    const r = await createAdCreative(base, TOKEN);
+    expect(calls).toHaveLength(1);
+    expect(r).not.toHaveProperty('creative_features_spec');
+    expect(r).not.toHaveProperty('warnings');
+  });
+
+  it.each([
+    ['an enroll_status outside OPT_IN/OPT_OUT', { image_touchups: { enroll_status: 'ON' } }],
+    ['a lower-case enroll_status', { image_touchups: { enroll_status: 'opt_in' } }],
+    ['a missing enroll_status', { image_touchups: {} }],
+    ['an empty feature name', { '': { enroll_status: 'OPT_IN' } }],
+    ['a blank feature name', { '  ': { enroll_status: 'OPT_IN' } }],
+    ['a non-object spec', 'image_touchups'],
+  ])('rejects %s before any POST', async (_label, spec) => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }]);
+    await expect(
+      createAdCreative({ ...base, creative_features_spec: spec } as unknown as Input, TOKEN),
+    ).rejects.toThrow(/^createAdCreative: .*creative_features_spec.*Nothing was created\.$/s);
+    expect(calls).toEqual([]);
+  });
+
+  it('rejects an invalid spec in placement_images mode before any POST', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }]);
+    await expect(
+      createAdCreative(
+        {
+          ...base,
+          image_hash: undefined,
+          placement_images: { feed_image_hash: 'h_feed', vertical_image_hash: 'h_vert' },
+          creative_features_spec: { image_touchups: { enroll_status: 'MAYBE' } },
+        } as unknown as Input,
+        TOKEN,
+      ),
+    ).rejects.toThrow(/Nothing was created\./);
+    expect(calls).toEqual([]);
+  });
+
+  it('reads back id,degrees_of_freedom_spec,asset_feed_spec and reports stored statuses; no warnings on match', async () => {
+    const { calls } = setupFetchMock([{ id: 'cr_1' }, matchingReadBack]);
+    const r = await createAdCreative({ ...base, creative_features_spec: SPEC }, TOKEN);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.method).toBe('GET');
+    expect(calls[1]!.url).toMatch(/\/cr_1\?/);
+    expect(new URL(calls[1]!.url).searchParams.get('fields')).toBe('id,degrees_of_freedom_spec,asset_feed_spec');
+    expect(r.creative_id).toBe('cr_1');
+    expect(r.creative_features_spec).toEqual({ image_touchups: 'OPT_IN', text_generation: 'OPT_OUT' });
+    expect(r).not.toHaveProperty('warnings');
+  });
+
+  it('warns, naming feature + requested + stored, when a stored status differs', async () => {
+    setupFetchMock([
+      { id: 'cr_1' },
+      { id: 'cr_1', degrees_of_freedom_spec: { creative_features_spec: { image_touchups: { enroll_status: 'OPT_OUT' } } } },
+    ]);
+    const r = await createAdCreative(
+      { ...base, creative_features_spec: { image_touchups: { enroll_status: 'OPT_IN' } } },
+      TOKEN,
+    );
+    expect(r.creative_id).toBe('cr_1');
+    expect(r.creative_features_spec).toEqual({ image_touchups: 'OPT_OUT' });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings![0]).toMatch(/image_touchups/);
+    expect(r.warnings![0]).toMatch(/requested OPT_IN/);
+    expect(r.warnings![0]).toMatch(/stored OPT_OUT/);
+  });
+
+  it('warns when a requested feature is missing from the read-back (Meta drops ineligible features)', async () => {
+    setupFetchMock([
+      { id: 'cr_1' },
+      { id: 'cr_1', degrees_of_freedom_spec: { creative_features_spec: { image_touchups: { enroll_status: 'OPT_IN' } } } },
+    ]);
+    const r = await createAdCreative({ ...base, creative_features_spec: SPEC }, TOKEN);
+    expect(r.creative_features_spec).toEqual({ image_touchups: 'OPT_IN', text_generation: null });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings![0]).toMatch(/text_generation/);
+    expect(r.warnings![0]).toMatch(/requested OPT_OUT/);
+    expect(r.warnings![0]).toMatch(/stored none/);
+  });
+
+  it('warns when the read-back has no degrees_of_freedom_spec at all', async () => {
+    setupFetchMock([{ id: 'cr_1' }, { id: 'cr_1' }]);
+    const r = await createAdCreative({ ...base, creative_features_spec: SPEC }, TOKEN);
+    expect(r.creative_features_spec).toEqual({ image_touchups: null, text_generation: null });
+    expect(r.warnings).toHaveLength(2);
+  });
+
+  it('warns that ads may swap to AI copy when the read-back asset_feed_spec is DEGREES_OF_FREEDOM', async () => {
+    setupFetchMock([
+      { id: 'cr_1' },
+      { ...matchingReadBack, asset_feed_spec: { optimization_type: 'DEGREES_OF_FREEDOM' } },
+    ]);
+    const r = await createAdCreative(
+      { ...base, message: undefined, messages: ['A', 'B'], creative_features_spec: SPEC },
+      TOKEN,
+    );
+    expect(r.creative_features_spec).toEqual({ image_touchups: 'OPT_IN', text_generation: 'OPT_OUT' });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings![0]).toMatch(/DEGREES_OF_FREEDOM/);
+    expect(r.warnings![0]).toMatch(/AI/);
+  });
+
+  it('warns (does not throw) when the feature read-back fails', async () => {
+    setupFetchMock([{ id: 'cr_1' }, { _status: 500, _body: { error: { code: 2, message: 'temporary' } } }]);
+    const r = await createAdCreative({ ...base, creative_features_spec: SPEC }, TOKEN);
+    expect(r.creative_id).toBe('cr_1');
+    expect(r.creative_features_spec).toEqual({ image_touchups: null, text_generation: null });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings![0]).toMatch(/cr_1/);
+    expect(r.warnings![0]).toMatch(/creative_features_spec/);
+    expect(r.warnings![0]).toMatch(/temporary/);
+  });
+
+  it('placement_images: reads the features from its read-back and merges mismatch warnings', async () => {
+    const { calls } = setupFetchMock([
+      { id: 'cr_1' },
+      {
+        id: 'cr_1',
+        asset_feed_spec: { optimization_type: 'PLACEMENT', asset_customization_rules: [{}, {}] },
+        degrees_of_freedom_spec: { creative_features_spec: { image_touchups: { enroll_status: 'OPT_OUT' } } },
+      },
+    ]);
+    const r = await createAdCreative(
+      {
+        ...base,
+        image_hash: undefined,
+        placement_images: { feed_image_hash: 'h_feed', vertical_image_hash: 'h_vert' },
+        creative_features_spec: { image_touchups: { enroll_status: 'OPT_IN' } },
+      },
+      TOKEN,
+    );
+    expect(calls).toHaveLength(2);
+    expect(new URL(calls[1]!.url).searchParams.get('fields')).toMatch(/degrees_of_freedom_spec/);
+    expect(r.mode).toBe('placement');
+    expect(r.creative_features_spec).toEqual({ image_touchups: 'OPT_OUT' });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings![0]).toMatch(/image_touchups.*requested OPT_IN.*stored OPT_OUT/);
+  });
+
+  it('merges the Instagram identity warning with the feature warnings', async () => {
+    setupFetchMock([
+      { id: 'cr_1' },
+      { id: 'cr_1' }, // IG read-back: identity dropped
+      { id: 'cr_1', degrees_of_freedom_spec: { creative_features_spec: { image_touchups: { enroll_status: 'OPT_OUT' } } } },
+    ]);
+    const r = await createAdCreative(
+      { ...base, instagram_user_id: 'ig_9', creative_features_spec: { image_touchups: { enroll_status: 'OPT_IN' } } },
+      TOKEN,
+    );
+    expect(r.instagram_user_id).toBeNull();
+    expect(r.creative_features_spec).toEqual({ image_touchups: 'OPT_OUT' });
+    expect(r.warnings).toHaveLength(2);
+    expect(r.warnings!.join(' ')).toMatch(/Instagram identity/);
+    expect(r.warnings!.join(' ')).toMatch(/image_touchups/);
+  });
+
+  it('passes the Graph error through with user_msg and subcode (catalog-only feature)', async () => {
+    const { calls } = setupFetchMock([
+      {
+        _status: 400,
+        _body: {
+          error: {
+            message: 'Invalid parameter',
+            code: 100,
+            error_subcode: 3858293,
+            error_user_msg: 'No catalog selected',
+          },
+        },
+      },
+    ]);
+    const p = createAdCreative(
+      { ...base, creative_features_spec: { image_background_gen: { enroll_status: 'OPT_IN' } } },
+      TOKEN,
+    );
+    await expect(p).rejects.toThrow(/user_msg="No catalog selected"/);
+    await expect(p).rejects.toThrow(/subcode=3858293/);
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.body.get('degrees_of_freedom_spec')!)).toEqual({
+      creative_features_spec: { image_background_gen: { enroll_status: 'OPT_IN' } },
+    });
+  });
+});
+
+describe('TOOL_CREATE_AD_CREATIVE schema: creative_features_spec', () => {
+  it('declares creative_features_spec as a map of feature -> {enroll_status: OPT_IN|OPT_OUT}', () => {
+    const tool = TOOLS.find((t) => t.name === 'meta_ads_create_ad_creative')!;
+    const props = tool.inputSchema.properties as Record<string, Record<string, unknown>>;
+    const cfs = props.creative_features_spec!;
+    expect(cfs).toBeDefined();
+    expect(cfs.type).toBe('object');
+    const value = cfs.additionalProperties as {
+      type: string;
+      required: string[];
+      properties: { enroll_status: { type: string; enum: string[] } };
+    };
+    expect(value.type).toBe('object');
+    expect(value.required).toEqual(['enroll_status']);
+    expect(value.properties.enroll_status.enum).toEqual(['OPT_IN', 'OPT_OUT']);
+    expect(String(cfs.description)).toMatch(/create time/i);
+    expect(String(cfs.description)).toMatch(/No catalog selected/);
+    expect(String(cfs.description)).toMatch(/text_generation/);
+    expect(tool.inputSchema.required).not.toContain('creative_features_spec');
+    expect(tool.description).toMatch(/creative_features_spec/);
   });
 });
 
