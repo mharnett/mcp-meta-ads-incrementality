@@ -229,7 +229,17 @@ export interface CreateAdCreativeInput {
    * as `instagram_user_id`, never under its own name.
    */
   instagram_actor_id?: string;
+  /**
+   * Advantage+ creative enhancements, feature name -> {enroll_status}. Sent as
+   * the top-level `degrees_of_freedom_spec={creative_features_spec}` field on
+   * the create. Meta only honours it at create time and silently drops OPT_IN
+   * features the creative isn't eligible for, so the creative is read back.
+   */
+  creative_features_spec?: CreativeFeaturesSpec;
 }
+
+export type CreativeEnrollStatus = 'OPT_IN' | 'OPT_OUT';
+export type CreativeFeaturesSpec = Record<string, { enroll_status: CreativeEnrollStatus }>;
 
 export interface CreateAdCreativeResult {
   creative_id: string;
@@ -242,6 +252,11 @@ export interface CreateAdCreativeResult {
    * creative carries on read-back, or null when the read showed none or failed.
    */
   instagram_user_id?: string | null;
+  /**
+   * Present only when creative_features_spec was requested: each feature's
+   * stored enroll_status on read-back (null when missing or the read failed).
+   */
+  creative_features_spec?: Record<string, string | null>;
   /** Present only when the read-back found a problem. The creative exists either way. */
   warnings?: string[];
 }
@@ -293,6 +308,93 @@ async function readBackInstagramIdentity(
       warnings: [
         `Creative ${creativeId} was created, but could not read it back to confirm its Instagram ` +
           `identity (${sent}): ${e instanceof Error ? e.message : String(e)}. Check it in Ads Manager.`,
+      ],
+    };
+  }
+}
+
+const ENROLL_STATUSES: readonly string[] = ['OPT_IN', 'OPT_OUT'];
+
+/** Refuses a malformed creative_features_spec before anything is created. */
+function validateCreativeFeatures(spec: unknown): void {
+  const fail = (why: string): never => {
+    throw new Error(`createAdCreative: creative_features_spec ${why}. Nothing was created.`);
+  };
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    fail('must be an object of feature name -> {enroll_status: OPT_IN|OPT_OUT}');
+  }
+  for (const [feature, value] of Object.entries(spec as Record<string, unknown>)) {
+    if (!feature.trim()) fail('has an empty feature name');
+    const status = (value as { enroll_status?: unknown } | null)?.enroll_status;
+    if (typeof status !== 'string' || !ENROLL_STATUSES.includes(status)) {
+      fail(`feature ${feature} has enroll_status ${JSON.stringify(status ?? null)}; use OPT_IN or OPT_OUT`);
+    }
+  }
+}
+
+interface CreativeFeaturesReadBack {
+  degrees_of_freedom_spec?: {
+    creative_features_spec?: Record<string, { enroll_status?: string } | undefined>;
+  };
+  asset_feed_spec?: { optimization_type?: string };
+}
+
+/**
+ * Compare the requested features with a creative read-back. Every requested
+ * feature whose stored status differs or is missing is a warning; a
+ * DEGREES_OF_FREEDOM asset_feed_spec is flagged too, since ads on it may be
+ * swapped onto AI-written copy on activation.
+ */
+function checkCreativeFeatures(
+  creativeId: string,
+  requested: CreativeFeaturesSpec,
+  rb: CreativeFeaturesReadBack,
+): { creative_features_spec: Record<string, string | null>; warnings: string[] } {
+  const stored = rb.degrees_of_freedom_spec?.creative_features_spec ?? {};
+  const out: Record<string, string | null> = {};
+  for (const [feature, v] of Object.entries(stored)) out[feature] = v?.enroll_status ?? null;
+  const warnings: string[] = [];
+  for (const [feature, { enroll_status: want }] of Object.entries(requested)) {
+    const got = out[feature] ?? null;
+    out[feature] = got;
+    if (got !== want) {
+      warnings.push(
+        `Creative ${creativeId}: feature ${feature} requested ${want}, stored ${got ?? 'none'}. ` +
+          `Meta drops features the creative isn't eligible for, and they can't be changed after create; ` +
+          `rebuild the creative if this matters.`,
+      );
+    }
+  }
+  if (rb.asset_feed_spec?.optimization_type === 'DEGREES_OF_FREEDOM') {
+    warnings.push(
+      `Creative ${creativeId} reads back asset_feed_spec optimization_type DEGREES_OF_FREEDOM: ads on it ` +
+        `may be swapped onto AI-written copy when activated. Check the ad's text in Ads Manager after it goes live.`,
+    );
+  }
+  return { creative_features_spec: out, warnings };
+}
+
+/**
+ * Read the new creative's features back. Never throws: the creative already
+ * exists, so a failed read becomes a warning and every requested feature null.
+ */
+async function readBackCreativeFeatures(
+  creativeId: string,
+  requested: CreativeFeaturesSpec,
+  accessToken: string,
+): Promise<{ creative_features_spec: Record<string, string | null>; warnings: string[] }> {
+  try {
+    const rb = await graphGet<CreativeFeaturesReadBack>(creativeId, accessToken, {
+      fields: 'id,degrees_of_freedom_spec,asset_feed_spec',
+    });
+    return checkCreativeFeatures(creativeId, requested, rb);
+  } catch (e) {
+    return {
+      creative_features_spec: Object.fromEntries(Object.keys(requested).map((k) => [k, null])),
+      warnings: [
+        `Creative ${creativeId} was created, but could not read it back to confirm its ` +
+          `creative_features_spec: ${e instanceof Error ? e.message : String(e)}. Check its ` +
+          `Advantage+ enhancements in Ads Manager.`,
       ],
     };
   }
@@ -380,6 +482,8 @@ async function createPlacementCreative(
     asset_feed_spec: JSON.stringify(assetFeedSpec),
   };
   if (input.url_tags) body.url_tags = input.url_tags;
+  const features = input.creative_features_spec;
+  if (features) body.degrees_of_freedom_spec = JSON.stringify({ creative_features_spec: features });
 
   const res = await graphPost<{ id: string }>(`${account}/adcreatives`, accessToken, body);
   const result: CreateAdCreativeResult = {
@@ -394,11 +498,17 @@ async function createPlacementCreative(
   try {
     const rb = await graphGet<{
       instagram_user_id?: string;
+      degrees_of_freedom_spec?: CreativeFeaturesReadBack['degrees_of_freedom_spec'];
       asset_feed_spec?: {
+        optimization_type?: string;
         call_to_actions?: Array<{ value?: { lead_gen_form_id?: string } }>;
         asset_customization_rules?: unknown[];
       };
-    }>(res.id, accessToken, { fields: 'id,instagram_user_id,asset_feed_spec' });
+    }>(res.id, accessToken, {
+      fields: features
+        ? 'id,instagram_user_id,asset_feed_spec,degrees_of_freedom_spec'
+        : 'id,instagram_user_id,asset_feed_spec',
+    });
     if (instagramUserId) {
       result.instagram_user_id = rb.instagram_user_id ?? null;
       if (rb.instagram_user_id !== instagramUserId) {
@@ -419,10 +529,20 @@ async function createPlacementCreative(
         `Creative ${res.id} reads back without both placement rules; Stories/Reels may show the feed image.`,
       );
     }
+    if (features) {
+      const check = checkCreativeFeatures(res.id, features, rb);
+      result.creative_features_spec = check.creative_features_spec;
+      warnings.push(...check.warnings);
+    }
   } catch (e) {
+    if (features) {
+      result.creative_features_spec = Object.fromEntries(Object.keys(features).map((k) => [k, null]));
+    }
     warnings.push(
       `Creative ${res.id} was created, but the read-back failed: ${e instanceof Error ? e.message : String(e)}. ` +
-        `Check its lead form, IG identity and placement rules in Ads Manager.`,
+        `Check its lead form, IG identity, placement rules` +
+        (features ? ' and creative_features_spec' : '') +
+        ` in Ads Manager.`,
     );
   }
   if (warnings.length) result.warnings = warnings;
@@ -442,6 +562,7 @@ export async function createAdCreative(
 ): Promise<CreateAdCreativeResult> {
   const account = normalizeAccountId(input.account_id);
   const instagramUserId = resolveInstagramUserId(input);
+  if (input.creative_features_spec !== undefined) validateCreativeFeatures(input.creative_features_spec);
 
   const messages = collectVariants(input.message, input.messages);
   const headlines = collectVariants(input.headline, input.headlines);
@@ -472,6 +593,8 @@ export async function createAdCreative(
 
   const body: Record<string, string> = { name: input.name };
   if (input.url_tags) body.url_tags = input.url_tags;
+  const features = input.creative_features_spec;
+  if (features) body.degrees_of_freedom_spec = JSON.stringify({ creative_features_spec: features });
 
   if (useAssetFeedSpec) {
     // Meta "Flexible Ads" / multi-variant mode (optimization_type=DEGREES_OF_FREEDOM).
@@ -546,11 +669,18 @@ export async function createAdCreative(
     name: input.name,
     mode: useAssetFeedSpec ? 'asset_feed_spec' : 'object_story_spec',
   };
+  const warnings: string[] = [];
   if (instagramUserId) {
     const check = await readBackInstagramIdentity(res.id, instagramUserId, accessToken);
     result.instagram_user_id = check.instagram_user_id;
-    if (check.warnings.length) result.warnings = check.warnings;
+    warnings.push(...check.warnings);
   }
+  if (features) {
+    const check = await readBackCreativeFeatures(res.id, features, accessToken);
+    result.creative_features_spec = check.creative_features_spec;
+    warnings.push(...check.warnings);
+  }
+  if (warnings.length) result.warnings = warnings;
   return result;
 }
 
