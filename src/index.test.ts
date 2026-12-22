@@ -13,8 +13,7 @@
  * recorder. Every Graph call in src/ goes through fetch in lib/graph.ts.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { Client, type Transport } from '@modelcontextprotocol/client';
 
 import { TOOLS } from './toolDefinitions.js';
 import { WRITE_DISABLED_MESSAGE, WRITE_TOOLS } from './writeGate.js';
@@ -51,15 +50,15 @@ vi.mock('./lib/meta-client.js', async (importOriginal) => {
   };
 });
 
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', async () => {
-  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+// index.ts serves stdio with serveStdio(buildServer). The stand-in connects
+// one server from that factory to an in-memory pair and keeps the client end.
+vi.mock('@modelcontextprotocol/server/stdio', async () => {
+  const { InMemoryTransport } = await import('@modelcontextprotocol/server');
   return {
-    StdioServerTransport: class {
-      constructor() {
-        const [client, server] = InMemoryTransport.createLinkedPair();
-        h.clientTransport = client;
-        return server;
-      }
+    serveStdio: (factory: () => { connect(t: Transport): Promise<void> }) => {
+      const [client, server] = InMemoryTransport.createLinkedPair();
+      h.clientTransport = client;
+      void factory().connect(server);
     },
   };
 });
@@ -256,6 +255,29 @@ describe('index.ts CallTool handler: write gate at the call site', () => {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name);
       for (const name of writeNames) expect(names).toContain(name);
+    });
+
+    // SDK 1.x validated a task call's result only after the handler had run, so
+    // a write could land and then report an error the handler never returned,
+    // inviting a retry. v2 drops tasks: a stray `task` field must change
+    // nothing, so the call gets the same result and the same Graph requests.
+    it('treats a task-augmented write exactly like the plain call', async () => {
+      vi.stubEnv('META_ADS_MCP_WRITE', 'true');
+      const name = 'meta_ads_update_budget';
+      const send = (extra: Record<string, unknown>) =>
+        client
+          .request({ method: 'tools/call', params: { name, arguments: WRITE_TOOL_ARGS[name], ...extra } } as any)
+          .then(
+            (result: any) => ({ result, requests: fetchCalls.map((c) => `${c.method} ${c.url}`) }),
+            (err: any) => ({ result: { rejected: String(err) }, requests: fetchCalls.map((c) => `${c.method} ${c.url}`) }),
+          );
+
+      const plain = await send({});
+      fetchCalls.length = 0;
+      const tagged = await send({ task: { ttl: 60_000 } });
+
+      expect(plain.requests.length).toBeGreaterThan(0);
+      expect(tagged).toEqual(plain);
     });
   });
 });
