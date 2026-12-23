@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.6.0...mcp-meta-ads-incrementality-v1.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* requires Node 20 or later.
+
+### Features
+
+* **create_ad_creative:** accept creative_features_spec with read-back ([#50](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/50)) ([f4ea748](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/f4ea748485830f80c66b1c4d70230cbb84293b70))
+* move to MCP TypeScript SDK v2 (@modelcontextprotocol/server 2.6) and zod 4 ([#52](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/52)) ([e7da0a7](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/e7da0a700dde08f8e745e8c3e381f9028da51504))
+
 ## [0.6.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.5.0...mcp-meta-ads-incrementality-v0.6.0) (2026-12-16)
 
 
