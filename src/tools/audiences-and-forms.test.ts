@@ -473,9 +473,8 @@ describe('uploadUsersToAudience', () => {
 describe('createLookalikeAudience', () => {
   const baseInput = {
     account_id: 'act_123',
-    name: 'LAL 1% US',
+    name: 'LAL 1%',
     origin_audience_id: '6999',
-    country: 'US',
   };
 
   it('returns the audience_id from the response', async () => {
@@ -516,11 +515,20 @@ describe('createLookalikeAudience', () => {
     expect(spec.ratio).toBe(0.01);
   });
 
-  it('builds lookalike_spec with type=similarity, ratio, country', async () => {
+  it('builds lookalike_spec with only type=similarity and ratio (v27.0 rejects location fields)', async () => {
     const { calls } = setupFetchMock([{ id: '1' }]);
     await createLookalikeAudience({ ...baseInput, ratio: 0.05 }, TOKEN);
     const spec = JSON.parse(calls[0]!.body.get('lookalike_spec')!);
-    expect(spec).toEqual({ type: 'similarity', ratio: 0.05, country: 'US' });
+    expect(spec).toEqual({ type: 'similarity', ratio: 0.05 });
+  });
+
+  it.each(['country', 'location_spec'])('refuses %s before calling Meta and points to ad set targeting', async (field) => {
+    const { calls } = setupFetchMock([{ id: '1' }]);
+    const input = { ...baseInput, [field]: 'US' };
+    await expect(createLookalikeAudience(input, TOKEN)).rejects.toThrow(
+      new RegExp(`${field}.*ad set.*Nothing was created`),
+    );
+    expect(calls).toHaveLength(0);
   });
 
   it('throws when ratio < 0.01', async () => {

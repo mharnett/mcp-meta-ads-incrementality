@@ -364,7 +364,6 @@ export interface CreateLookalikeAudienceInput {
   account_id: string;
   name: string;
   origin_audience_id: string;
-  country: string;
   ratio?: number;
   description?: string;
 }
@@ -374,7 +373,6 @@ export interface CreateLookalikeAudienceResult {
   account_id: string;
   name: string;
   origin_audience_id: string;
-  country: string;
   ratio: number;
 }
 
@@ -382,12 +380,23 @@ export async function createLookalikeAudience(
   input: CreateLookalikeAudienceInput,
   accessToken: string,
 ): Promise<CreateLookalikeAudienceResult> {
+  // Marketing API v27.0 rejects both fields. Callers written against the older
+  // tool still pass country, so say where location targeting went.
+  for (const field of ['country', 'location_spec']) {
+    if ((input as unknown as Record<string, unknown>)[field] !== undefined) {
+      throw new Error(
+        `createLookalikeAudience: ${field} is no longer accepted by Meta (Marketing API v27.0). ` +
+          `Remove it and set locations in the ad set's targeting. Nothing was created.`,
+      );
+    }
+  }
+
   const account = normalizeAccountId(input.account_id);
   const ratio = input.ratio ?? 0.01;
   if (ratio < 0.01 || ratio > 0.2) {
     throw new Error(`createLookalikeAudience: ratio ${ratio} out of range [0.01, 0.20].`);
   }
-  const lookalikeSpec = { type: 'similarity', ratio, country: input.country };
+  const lookalikeSpec = { type: 'similarity', ratio };
   const body: Record<string, string> = {
     name: input.name,
     subtype: 'LOOKALIKE',
@@ -402,7 +411,6 @@ export async function createLookalikeAudience(
     account_id: account,
     name: input.name,
     origin_audience_id: input.origin_audience_id,
-    country: input.country,
     ratio,
   };
 }

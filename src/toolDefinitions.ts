@@ -597,20 +597,20 @@ const TOOL_UPLOAD_USERS_TO_AUDIENCE = {
 const TOOL_CREATE_LOOKALIKE_AUDIENCE = {
   name: 'meta_ads_create_lookalike_audience',
   description:
-    'Create a Lookalike Audience seeded by an existing Custom Audience. Ratio is a fraction of ' +
-    'country population (0.01 = top 1%, highest similarity / smallest reach; 0.10 = broader). ' +
-    'Default 0.01. Range 0.01–0.20.',
+    'Create a Lookalike Audience seeded by an existing Custom Audience. Ratio sets its size ' +
+    '(0.01 = top 1%, highest similarity / smallest reach; 0.10 = broader). ' +
+    'Default 0.01. Range 0.01–0.20. Location is not set here: the audience delivers to the ' +
+    'locations in the targeting of each ad set that uses it.',
   inputSchema: {
     type: 'object',
     properties: {
       account_id: { type: 'string' },
       name: { type: 'string' },
       origin_audience_id: { type: 'string' },
-      country: { type: 'string', description: 'ISO 3166-1 alpha-2.' },
       ratio: { type: 'number' },
       description: { type: 'string' },
     },
-    required: ['account_id', 'name', 'origin_audience_id', 'country'],
+    required: ['account_id', 'name', 'origin_audience_id'],
   },
 } as const;
 

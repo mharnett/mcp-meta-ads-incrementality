@@ -152,7 +152,6 @@ const WRITE_TOOL_ARGS: Record<string, Record<string, unknown>> = {
     account_id: ACCOUNT,
     name: 'Gate Test Lookalike',
     origin_audience_id: AUDIENCE,
-    country: 'US',
   },
   meta_ads_update_object_status: { object_id: CAMPAIGN, status: 'PAUSED' },
   meta_ads_update_budget: { object_id: ADSET, daily_budget: 5000 },
