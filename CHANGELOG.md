@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v1.0.0...mcp-meta-ads-incrementality-v2.0.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* meta_ads_create_lookalike_audience no longer accepts country. Meta rejects it from v27.0; set locations in the ad set's targeting instead.
+
+### Features
+
+* move to Marketing API v27.0 ([#53](https://github.com/mharnett/mcp-meta-ads-incrementality/issues/53)) ([2325586](https://github.com/mharnett/mcp-meta-ads-incrementality/commit/232558689cb76ed067cadbd804fa8e272d43a1c7))
+
 ## [1.0.0](https://github.com/mharnett/mcp-meta-ads-incrementality/compare/mcp-meta-ads-incrementality-v0.6.0...mcp-meta-ads-incrementality-v1.0.0) (2026-12-22)
 
 
