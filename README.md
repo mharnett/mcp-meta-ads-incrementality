@@ -43,6 +43,12 @@ Add this to `~/Library/Application Support/Claude/claude_desktop_config.json` (m
 
 </details>
 
+## Try it on Glama
+
+[![mharnett/mcp-meta-ads-incrementality MCP server](https://glama.ai/mcp/servers/mharnett/mcp-meta-ads-incrementality/badges/score.svg)](https://glama.ai/mcp/servers/mharnett/mcp-meta-ads-incrementality)
+
+The [Glama listing](https://glama.ai/mcp/servers/mharnett/mcp-meta-ads-incrementality) shows the tools and the quality score, and you can try the server in the [MCP Inspector](https://glama.ai/mcp/inspector) before installing it.
+
 ## Status
 
 27 tools: 7 read-only tools (always available) plus 20 write tools that appear only when `META_ADS_MCP_WRITE=true`. The read tools cover incrementality-first insights, ad listing, URL-tag reads and campaign, ad set, ad and creative reads. The write tools cover campaign, ad set, ad and creative builds and updates, audiences, lead forms, budgets, URL-tag updates and lifecycle. Unit tests cover the incrementality math, attribution-window handling and the Meta API request shape. Some write tools support `dry_run` (marked below); test writes against a sandbox account first. See the [changelog](https://github.com/mharnett/mcp-meta-ads-incrementality/blob/main/CHANGELOG.md) for the current version.
